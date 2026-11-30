@@ -40,6 +40,10 @@
     {
       "source": "policy/baselines/v2026.11.29.txt",
       "target": "policy/baselines/v2026.11.29.txt"
+    },
+    {
+      "source": "policy/baselines/v2026.11.30.txt",
+      "target": "policy/baselines/v2026.11.30.txt"
     }
   ]
 }
