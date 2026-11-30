@@ -21,9 +21,7 @@ fn fake_crates_io(temp: &tempfile::TempDir, version: &str) -> std::path::PathBuf
     let curl = bin.join("curl");
     fs::write(
         &curl,
-        format!(
-            "#!/bin/sh\nprintf '{{\"crate\":{{\"max_stable_version\":\"{version}\"}}}}\\n200'\n"
-        ),
+        format!("#!/bin/sh\nprintf '{{\"crate\":{{\"max_stable_version\":\"{version}\"}}}}\\n200'\n"),
     )
     .expect("fake curl");
     fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).expect("executable curl");
@@ -61,9 +59,7 @@ fn preserves_prerelease_requirement_when_crates_io_has_no_stable_release() {
     fs::write(project.join("src/lib.rs"), "").expect("project source");
     let bin = fake_missing_crates_io(&temp);
     let mut paths = vec![bin];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").expect("PATH"),
-    ));
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").expect("PATH")));
     let output = Command::new(env!("CARGO_BIN_EXE_rs-infra-dependency"))
         .args(["--project"])
         .arg(project.as_str())
@@ -103,9 +99,7 @@ fn resolves_nested_declared_path_when_crate_has_no_crates_io_release() {
     .expect("root manifest");
     let bin = fake_missing_crates_io(&temp);
     let mut paths = vec![bin];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").expect("PATH"),
-    ));
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").expect("PATH")));
     let output = Command::new(env!("CARGO_BIN_EXE_rs-infra-dependency"))
         .args(["--project"])
         .arg(project.as_str())
@@ -121,10 +115,7 @@ fn resolves_nested_declared_path_when_crate_has_no_crates_io_release() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("path tests/internal/process-watchdog"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("path tests/internal/process-watchdog"), "{stdout}");
     assert!(stdout.contains("version = \"^0.0\""), "{stdout}");
 }
 
@@ -147,9 +138,7 @@ fn updates_fixture_to_newer_local_crate_and_preserves_other_fields() {
     let before = fs::read_to_string(fixture.join("Cargo.toml")).expect("read fixture manifest");
     let bin = fake_crates_io(&temp, "0.7.9");
     let mut paths = vec![bin];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").expect("PATH"),
-    ));
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").expect("PATH")));
     let output = Command::new(env!("CARGO_BIN_EXE_rs-infra-dependency"))
         .args(["--project"])
         .arg(project.as_str())
@@ -165,10 +154,7 @@ fn updates_fixture_to_newer_local_crate_and_preserves_other_fields() {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("path ../../../../qubit-fs-registry"),
-        "{stdout}"
-    );
+    assert!(stdout.contains("path ../../../../qubit-fs-registry"), "{stdout}");
     assert!(stdout.contains("version = \"^0.8\""), "{stdout}");
     assert_eq!(
         fs::read_to_string(fixture.join("Cargo.toml")).expect("read fixture manifest"),
@@ -194,9 +180,7 @@ fn switches_path_dependency_to_crates_io_when_local_version_is_older() {
     .expect("fixture manifest");
     let bin = fake_crates_io(&temp, "0.8.1");
     let mut paths = vec![bin];
-    paths.extend(std::env::split_paths(
-        &std::env::var_os("PATH").expect("PATH"),
-    ));
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").expect("PATH")));
     let output = Command::new(env!("CARGO_BIN_EXE_rs-infra-dependency"))
         .args(["--project"])
         .arg(project.as_str())

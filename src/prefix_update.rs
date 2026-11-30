@@ -68,27 +68,22 @@ pub(crate) fn update_prefix_dependencies(
     dry_run: bool,
 ) -> Result<(), PolicyError> {
     if prefixes.is_empty() || prefixes.iter().any(|prefix| prefix.is_empty()) {
-        return Err(update_error(
-            "at least one nonempty dependency prefix is required",
-        ));
+        return Err(update_error("at least one nonempty dependency prefix is required"));
     }
-    let project = project.canonicalize_utf8().map_err(|error| {
-        update_error(format!(
-            "failed to resolve project directory {project}: {error}"
-        ))
-    })?;
+    let project = project
+        .canonicalize_utf8()
+        .map_err(|error| update_error(format!("failed to resolve project directory {project}: {error}")))?;
     let manifests = discover_manifests(&project)?;
     let mut latest_versions = HashMap::new();
     let mut local_crates = HashMap::new();
     let mut plans = Vec::new();
 
     for manifest in manifests {
-        let source = std::fs::read_to_string(manifest.as_std_path()).map_err(|error| {
-            update_error(format!("failed to read manifest {manifest}: {error}"))
-        })?;
-        let mut document = source.parse::<DocumentMut>().map_err(|error| {
-            update_error(format!("failed to parse manifest {manifest}: {error}"))
-        })?;
+        let source = std::fs::read_to_string(manifest.as_std_path())
+            .map_err(|error| update_error(format!("failed to read manifest {manifest}: {error}")))?;
+        let mut document = source
+            .parse::<DocumentMut>()
+            .map_err(|error| update_error(format!("failed to parse manifest {manifest}: {error}")))?;
         let mut changes = Vec::new();
         let manifest_dir = manifest
             .parent()
@@ -123,9 +118,8 @@ pub(crate) fn update_prefix_dependencies(
         return Ok(());
     }
     for plan in plans {
-        std::fs::write(plan.path.as_std_path(), plan.document.to_string()).map_err(|error| {
-            update_error(format!("failed to write manifest {}: {error}", plan.path))
-        })?;
+        std::fs::write(plan.path.as_std_path(), plan.document.to_string())
+            .map_err(|error| update_error(format!("failed to write manifest {}: {error}", plan.path)))?;
     }
     Ok(())
 }
@@ -140,10 +134,7 @@ fn update_document(
     changes: &mut Vec<Change>,
 ) -> Result<(), PolicyError> {
     for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        if let Some(table) = document
-            .get_mut(table_name)
-            .and_then(Item::as_table_like_mut)
-        {
+        if let Some(table) = document.get_mut(table_name).and_then(Item::as_table_like_mut) {
             update_dependency_table(
                 table,
                 manifest,
@@ -155,12 +146,8 @@ fn update_document(
             )?;
         }
     }
-    if let Some(workspace) = document
-        .get_mut("workspace")
-        .and_then(Item::as_table_like_mut)
-        && let Some(table) = workspace
-            .get_mut("dependencies")
-            .and_then(Item::as_table_like_mut)
+    if let Some(workspace) = document.get_mut("workspace").and_then(Item::as_table_like_mut)
+        && let Some(table) = workspace.get_mut("dependencies").and_then(Item::as_table_like_mut)
     {
         update_dependency_table(
             table,
@@ -175,10 +162,7 @@ fn update_document(
     if let Some(targets) = document.get_mut("target").and_then(Item::as_table_like_mut) {
         let target_names: Vec<_> = targets.iter().map(|(name, _)| name.to_owned()).collect();
         for target_name in target_names {
-            let Some(target) = targets
-                .get_mut(&target_name)
-                .and_then(Item::as_table_like_mut)
-            else {
+            let Some(target) = targets.get_mut(&target_name).and_then(Item::as_table_like_mut) else {
                 continue;
             };
             for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
@@ -214,17 +198,11 @@ fn update_dependency_table(
             continue;
         };
         let package = dependency_package_name(item, &dependency_key);
-        if !prefixes.iter().any(|prefix| package.starts_with(prefix))
-            || uses_workspace_dependency(item)
-        {
+        if !prefixes.iter().any(|prefix| package.starts_with(prefix)) || uses_workspace_dependency(item) {
             continue;
         }
         let declared_path = dependency_path(item);
-        let cache_key = (
-            manifest_dir.to_owned(),
-            package.clone(),
-            declared_path.clone(),
-        );
+        let cache_key = (manifest_dir.to_owned(), package.clone(), declared_path.clone());
         if !local_crates.contains_key(&cache_key) {
             local_crates.insert(
                 cache_key.clone(),
@@ -256,9 +234,7 @@ fn update_dependency_table(
             }
         };
         let requirement = format!("^{}.{}", version.major, version.minor);
-        let item = table
-            .get_mut(&dependency_key)
-            .expect("dependency key came from table");
+        let item = table.get_mut(&dependency_key).expect("dependency key came from table");
         let old = item.to_string();
         update_dependency_item(item, &requirement, &source)?;
         let new = item.to_string();
@@ -322,11 +298,7 @@ fn dependency_table(item: &Item) -> Option<&dyn TableLike> {
         .or_else(|| item.as_table().map(|table| table as &dyn TableLike))
 }
 
-fn update_dependency_item(
-    item: &mut Item,
-    requirement: &str,
-    source: &DependencySource,
-) -> Result<(), PolicyError> {
+fn update_dependency_item(item: &mut Item, requirement: &str, source: &DependencySource) -> Result<(), PolicyError> {
     match item {
         Item::Value(Value::String(_)) => match source {
             DependencySource::Registry => *item = value(requirement),
@@ -371,15 +343,7 @@ fn update_table(table: &mut dyn TableLike, requirement: &str, source: &Dependenc
 }
 
 fn remove_source_keys(table: &mut dyn TableLike) {
-    for key in [
-        "path",
-        "git",
-        "branch",
-        "tag",
-        "rev",
-        "registry",
-        "registry-index",
-    ] {
+    for key in ["path", "git", "branch", "tag", "rev", "registry", "registry-index"] {
         table.remove(key);
     }
 }
@@ -394,30 +358,24 @@ fn discover_manifests(root: &Utf8Path) -> Result<Vec<Utf8PathBuf>, PolicyError> 
     let mut manifests = vec![root.join("Cargo.toml")];
     let mut pending = vec![root.to_owned()];
     while let Some(directory) = pending.pop() {
-        let entries = std::fs::read_dir(directory.as_std_path()).map_err(|error| {
-            update_error(format!("failed to read directory {directory}: {error}"))
-        })?;
+        let entries = std::fs::read_dir(directory.as_std_path())
+            .map_err(|error| update_error(format!("failed to read directory {directory}: {error}")))?;
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                update_error(format!("failed to read an entry in {directory}: {error}"))
-            })?;
+            let entry =
+                entry.map_err(|error| update_error(format!("failed to read an entry in {directory}: {error}")))?;
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name.starts_with('.') || name == "target" {
                 continue;
             }
-            let file_type = entry.file_type().map_err(|error| {
-                update_error(format!(
-                    "failed to inspect {}: {error}",
-                    entry.path().display()
-                ))
-            })?;
+            let file_type = entry
+                .file_type()
+                .map_err(|error| update_error(format!("failed to inspect {}: {error}", entry.path().display())))?;
             if !file_type.is_dir() {
                 continue;
             }
-            let path = Utf8PathBuf::from_path_buf(entry.path()).map_err(|path| {
-                update_error(format!("project path is not UTF-8: {}", path.display()))
-            })?;
+            let path = Utf8PathBuf::from_path_buf(entry.path())
+                .map_err(|path| update_error(format!("project path is not UTF-8: {}", path.display())))?;
             if path.join("Cargo.toml").is_file() {
                 manifests.push(path.join("Cargo.toml"));
             }
@@ -451,21 +409,14 @@ fn find_local_crate(
     }
     let mut ancestor = Some(manifest_dir);
     while let Some(directory) = ancestor {
-        let entries = std::fs::read_dir(directory.as_std_path()).map_err(|error| {
-            update_error(format!(
-                "failed to scan ancestor directory {directory}: {error}"
-            ))
-        })?;
+        let entries = std::fs::read_dir(directory.as_std_path())
+            .map_err(|error| update_error(format!("failed to scan ancestor directory {directory}: {error}")))?;
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                update_error(format!("failed to read an entry in {directory}: {error}"))
-            })?;
-            let file_type = entry.file_type().map_err(|error| {
-                update_error(format!(
-                    "failed to inspect {}: {error}",
-                    entry.path().display()
-                ))
-            })?;
+            let entry =
+                entry.map_err(|error| update_error(format!("failed to read an entry in {directory}: {error}")))?;
+            let file_type = entry
+                .file_type()
+                .map_err(|error| update_error(format!("failed to inspect {}: {error}", entry.path().display())))?;
             if !file_type.is_dir() {
                 continue;
             }
@@ -473,9 +424,8 @@ fn find_local_crate(
             if name.to_string_lossy().starts_with('.') || name == "target" {
                 continue;
             }
-            let candidate_dir = Utf8PathBuf::from_path_buf(entry.path()).map_err(|path| {
-                update_error(format!("local crate path is not UTF-8: {}", path.display()))
-            })?;
+            let candidate_dir = Utf8PathBuf::from_path_buf(entry.path())
+                .map_err(|path| update_error(format!("local crate path is not UTF-8: {}", path.display())))?;
             let candidate_manifest = candidate_dir.join("Cargo.toml");
             if !candidate_manifest.is_file() {
                 continue;
@@ -582,27 +532,19 @@ fn latest_stable_version(package: &str) -> Result<Option<Version>, PolicyError> 
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
-    let response = String::from_utf8(output.stdout).map_err(|error| {
-        update_error(format!(
-            "crates.io response for {package} is not UTF-8: {error}"
-        ))
-    })?;
-    let (body, status) = response.rsplit_once('\n').ok_or_else(|| {
-        update_error(format!(
-            "crates.io response for {package} has no HTTP status"
-        ))
-    })?;
+    let response = String::from_utf8(output.stdout)
+        .map_err(|error| update_error(format!("crates.io response for {package} is not UTF-8: {error}")))?;
+    let (body, status) = response
+        .rsplit_once('\n')
+        .ok_or_else(|| update_error(format!("crates.io response for {package} has no HTTP status")))?;
     if status == "404" {
         return Ok(None);
     }
     if status != "200" {
-        return Err(update_error(format!(
-            "crates.io returned HTTP {status} for {package}"
-        )));
+        return Err(update_error(format!("crates.io returned HTTP {status} for {package}")));
     }
-    let json: serde_json::Value = serde_json::from_str(body).map_err(|error| {
-        update_error(format!("invalid crates.io response for {package}: {error}"))
-    })?;
+    let json: serde_json::Value = serde_json::from_str(body)
+        .map_err(|error| update_error(format!("invalid crates.io response for {package}: {error}")))?;
     let Some(version) = json
         .pointer("/crate/max_stable_version")
         .and_then(serde_json::Value::as_str)
@@ -617,9 +559,8 @@ fn latest_stable_version(package: &str) -> Result<Option<Version>, PolicyError> 
             "crates.io response has no stable version for {package}"
         )));
     };
-    let version = Version::parse(version).map_err(|error| {
-        update_error(format!("invalid crates.io version for {package}: {error}"))
-    })?;
+    let version = Version::parse(version)
+        .map_err(|error| update_error(format!("invalid crates.io version for {package}: {error}")))?;
     if !version.pre.is_empty() {
         return Err(update_error(format!(
             "crates.io latest version for {package} is not stable"
@@ -629,14 +570,12 @@ fn latest_stable_version(package: &str) -> Result<Option<Version>, PolicyError> 
 }
 
 fn relative_path(from: &Utf8Path, to: &Utf8Path) -> Result<Utf8PathBuf, PolicyError> {
-    let from = from.canonicalize_utf8().map_err(|error| {
-        update_error(format!(
-            "failed to resolve manifest directory {from}: {error}"
-        ))
-    })?;
-    let to = to.canonicalize_utf8().map_err(|error| {
-        update_error(format!("failed to resolve local crate path {to}: {error}"))
-    })?;
+    let from = from
+        .canonicalize_utf8()
+        .map_err(|error| update_error(format!("failed to resolve manifest directory {from}: {error}")))?;
+    let to = to
+        .canonicalize_utf8()
+        .map_err(|error| update_error(format!("failed to resolve local crate path {to}: {error}")))?;
     let common = from
         .ancestors()
         .find(|ancestor| to.starts_with(ancestor))

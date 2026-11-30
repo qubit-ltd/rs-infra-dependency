@@ -201,11 +201,7 @@ impl Cli {
     /// Returns `Ok(())` after the command completes successfully.
     pub fn execute(&self) -> Result<(), PolicyError> {
         if let Command::UpdatePrefix { prefixes, dry_run } = &self.command {
-            return crate::prefix_update::update_prefix_dependencies(
-                &self.project,
-                prefixes,
-                *dry_run,
-            );
+            return crate::prefix_update::update_prefix_dependencies(&self.project, prefixes, *dry_run);
         }
         if let Command::Inventory { roots, format, output } = &self.command {
             let inventory = scan_projects(roots)?;
