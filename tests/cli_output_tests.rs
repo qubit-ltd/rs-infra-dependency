@@ -181,7 +181,7 @@ fn test_cli_uses_new_defaults_for_every_temporary_lockfile_cargo_command() {
 
 #[cfg(unix)]
 #[test]
-fn test_inventory_rejects_legacy_defaults_when_new_file_is_absent() {
+fn test_inventory_warns_when_new_defaults_are_absent() {
     let temporary = project_fixture();
     let project = temporary.path();
     write_defaults(project, ".infra/ci/defaults.toml", "1.94.0");
@@ -190,13 +190,15 @@ fn test_inventory_rejects_legacy_defaults_when_new_file_is_absent() {
         .args(["inventory", "--root", project.to_str().expect("UTF-8 project")])
         .output()
         .expect("run inventory");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stderr.contains(&project.join(".infra/tools/defaults.toml").display().to_string()),
-        "{stderr}"
+        stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"),
+        "{stdout}"
     );
-    assert!(!trace.exists(), "Cargo ran before required defaults were loaded");
+    let entries = std::fs::read_to_string(trace).expect("Cargo trace");
+    assert!(entries.contains("|metadata"), "{entries}");
+    assert!(entries.lines().all(|entry| entry.starts_with('|')), "{entries}");
 }
 
 #[test]
@@ -411,21 +413,22 @@ fn test_check_reports_corrupt_new_defaults_without_legacy_fallback() {
 }
 
 #[test]
-fn test_inventory_reports_missing_defaults_path() {
+fn test_inventory_warns_when_defaults_are_missing() {
     let temporary = project_fixture();
     let path = temporary.path().join(".infra/tools/defaults.toml");
     let output = binary()
         .args(["inventory", "--root", temporary.path().to_str().expect("UTF-8 project")])
         .output()
         .expect("run inventory");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(path.to_str().expect("UTF-8 path")), "{stderr}");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"), "{stdout}");
+    assert!(stdout.contains(path.to_str().expect("UTF-8 path")), "{stdout}");
 }
 
 #[cfg(unix)]
 #[test]
-fn test_inventory_does_not_fall_back_from_a_broken_new_defaults_link() {
+fn test_inventory_warns_and_falls_back_from_a_broken_new_defaults_link() {
     let temporary = project_fixture();
     let project = temporary.path();
     write_defaults(project, ".infra/ci/defaults.toml", "1.94.0");
@@ -436,7 +439,8 @@ fn test_inventory_does_not_fall_back_from_a_broken_new_defaults_link() {
         .args(["inventory", "--root", project.to_str().expect("UTF-8 project")])
         .output()
         .expect("run inventory");
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains(new_path.to_str().expect("UTF-8 path")), "{stderr}");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"), "{stdout}");
+    assert!(stdout.contains(new_path.to_str().expect("UTF-8 path")), "{stdout}");
 }

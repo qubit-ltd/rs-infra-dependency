@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn resolves_relative_project_paths_and_reports_generation_failure() {
-        let temporary = tempfile::tempdir_in("target").expect("temporary project");
+        let temporary = tempfile::tempdir_in(".").expect("temporary project");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         std::fs::create_dir_all(root.join(".infra/tools")).expect("tool defaults directory");
         std::fs::write(

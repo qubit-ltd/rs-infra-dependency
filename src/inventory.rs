@@ -280,6 +280,12 @@ pub fn render_inventory_markdown(inventory: &Inventory) -> String {
             output.push_str(&format!("- `{name}`: {}\n", requirements.join(", ")));
         }
     }
+    if !inventory.warnings.is_empty() {
+        output.push_str("\n## Warnings\n\n");
+        for warning in &inventory.warnings {
+            output.push_str(&format!("- {warning}\n"));
+        }
+    }
     output
 }
 
