@@ -13,7 +13,7 @@ use qubit_infra_dependency::scan_projects;
 use tempfile::tempdir;
 
 #[test]
-fn scans_direct_requirements_and_resolved_graph() {
+fn test_scans_direct_requirements_and_resolved_graph() {
     let inventory = scan_projects(&[Utf8PathBuf::from("tests/fixtures/num-bigint-05")]).expect("inventory");
     assert_eq!(inventory.projects.len(), 1);
     assert!(inventory.direct_requirements.contains_key("num-bigint"));
@@ -27,7 +27,7 @@ fn scans_direct_requirements_and_resolved_graph() {
 }
 
 #[test]
-fn reports_requirement_conflicts_across_projects() {
+fn test_reports_requirement_conflicts_across_projects() {
     let inventory = scan_projects(&[
         Utf8PathBuf::from("tests/fixtures/num-bigint-05"),
         Utf8PathBuf::from("tests/fixtures/num-bigint-04"),
@@ -38,7 +38,7 @@ fn reports_requirement_conflicts_across_projects() {
 }
 
 #[test]
-fn renders_an_empty_inventory_and_rejects_invalid_roots() {
+fn test_renders_an_empty_inventory_and_rejects_invalid_roots() {
     let empty = scan_projects(&[]).expect("empty inventory");
     assert!(empty.projects.is_empty());
     assert!(render_inventory_markdown(&empty).contains("Projects scanned: 0"));
@@ -46,7 +46,7 @@ fn renders_an_empty_inventory_and_rejects_invalid_roots() {
 }
 
 #[test]
-fn reports_cargo_metadata_errors_for_invalid_project_manifests() {
+fn test_reports_cargo_metadata_errors_for_invalid_project_manifests() {
     let temporary = tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project");
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
@@ -63,7 +63,7 @@ fn reports_cargo_metadata_errors_for_invalid_project_manifests() {
 }
 
 #[test]
-fn inventories_path_dependencies_by_kind_and_optional_status() {
+fn test_inventories_path_dependencies_by_kind_and_optional_status() {
     let temporary = tempdir().expect("temporary workspace");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project");
     std::fs::create_dir_all(project.join("src")).expect("project source directory");

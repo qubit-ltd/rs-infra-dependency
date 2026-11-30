@@ -154,7 +154,7 @@ mod tests {
     use super::render_markdown;
 
     #[test]
-    fn renders_report_json_and_markdown_from_the_library_target() {
+    fn test_renders_report_json_and_markdown_from_the_library_target() {
         let report = Report {
             schema_version: 1,
             baseline: BaselineIdentity {

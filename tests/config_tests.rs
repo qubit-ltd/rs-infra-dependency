@@ -11,7 +11,7 @@ use qubit_infra_dependency::ProjectConfig;
 use tempfile::tempdir;
 
 #[test]
-fn loads_shared_policy_without_project_baseline_selection() {
+fn test_loads_shared_policy_without_project_baseline_selection() {
     let directory = tempdir().expect("temporary project");
     let project = Utf8Path::from_path(directory.path()).expect("UTF-8 project path");
     std::fs::create_dir_all(project.join(".infra/dependency")).expect("policy directory");
@@ -27,7 +27,7 @@ fn loads_shared_policy_without_project_baseline_selection() {
 }
 
 #[test]
-fn rejects_project_baseline_selection_in_shared_policy() {
+fn test_rejects_project_baseline_selection_in_shared_policy() {
     let directory = tempdir().expect("temporary project");
     let project = Utf8Path::from_path(directory.path()).expect("UTF-8 project path");
     std::fs::create_dir_all(project.join(".infra/dependency")).expect("policy directory");
@@ -42,14 +42,14 @@ fn rejects_project_baseline_selection_in_shared_policy() {
 }
 
 #[test]
-fn rejects_policy_without_a_40_digit_revision() {
+fn test_rejects_policy_without_a_40_digit_revision() {
     let project = Utf8Path::new("tests/fixtures/config-invalid-revision");
     let error = ProjectConfig::load(project, None).expect_err("invalid revision must fail");
     assert_eq!(error.code(), "DP001");
 }
 
 #[test]
-fn loads_the_default_project_configuration() {
+fn test_loads_the_default_project_configuration() {
     let project = Utf8Path::new("tests/fixtures/config-valid");
     let config = ProjectConfig::load(project, None).expect("valid project configuration");
     assert_eq!(config.format, 2);
@@ -57,14 +57,14 @@ fn loads_the_default_project_configuration() {
 }
 
 #[test]
-fn reports_missing_configuration_file() {
+fn test_reports_missing_configuration_file() {
     let error = ProjectConfig::load(Utf8Path::new("tests/fixtures/missing"), None)
         .expect_err("missing configuration must fail");
     assert_eq!(error.code(), "DP001");
 }
 
 #[test]
-fn loads_an_explicit_configuration_path_and_reports_parse_errors() {
+fn test_loads_an_explicit_configuration_path_and_reports_parse_errors() {
     let directory = tempdir().expect("temporary project");
     let project = Utf8Path::from_path(directory.path()).expect("UTF-8 project path");
     let override_path = project.join("custom-policy.toml");

@@ -64,7 +64,7 @@ fn test_project_baseline_uses_installed_current_policy() {
 }
 
 #[test]
-fn rejects_invalid_installed_baseline_pointers_and_files() {
+fn test_rejects_invalid_installed_baseline_pointers_and_files() {
     let temporary = tempdir().expect("temporary project");
     let project = Utf8Path::from_path(temporary.path()).expect("UTF-8 project path");
     let policy = project.join(".infra/dependency/policy");
@@ -106,7 +106,7 @@ fn rejects_invalid_installed_baseline_pointers_and_files() {
 }
 
 #[test]
-fn rejects_an_unreadable_baseline_from_a_local_policy_source() {
+fn test_rejects_an_unreadable_baseline_from_a_local_policy_source() {
     let temporary = tempdir().expect("temporary policy source");
     let root = Utf8Path::from_path(temporary.path()).expect("UTF-8 source path");
     std::fs::create_dir_all(root.join("policy/baselines")).expect("baseline directory");
@@ -207,7 +207,7 @@ fn test_load_baseline_uses_a_relative_project_cache_for_git_sources() {
 }
 
 #[test]
-fn rejects_a_git_ref_whose_resolved_head_does_not_equal_the_requested_revision() {
+fn test_rejects_a_git_ref_whose_resolved_head_does_not_equal_the_requested_revision() {
     let (_temporary, remote, _) = create_remote();
     let reference = ProjectConfig {
         format: 2,
@@ -242,7 +242,7 @@ fn test_load_baseline_keeps_file_sources_compatible() {
 }
 
 #[test]
-fn rejects_missing_invalid_and_unsupported_policy_sources() {
+fn test_rejects_missing_invalid_and_unsupported_policy_sources() {
     let cache = Utf8Path::new("target/source-test-errors");
     let config = |source: &str| ProjectConfig {
         format: 2,

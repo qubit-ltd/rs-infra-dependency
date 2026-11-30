@@ -16,7 +16,6 @@ use std::process::Command;
 
 use camino::Utf8Path;
 use camino::Utf8PathBuf;
-use serde::Deserialize;
 use sha2::Digest;
 use sha2::Sha256;
 use url::Url;
@@ -25,39 +24,13 @@ use crate::Baseline;
 use crate::PolicyError;
 use crate::ProjectConfig;
 
-/// A baseline together with the revision or content digest used to load it.
-///
-/// # Examples
-///
-/// Baselines are loaded from a fixed project configuration revision.
-///
-/// ```
-/// use qubit_infra_dependency::{Baseline, LoadedBaseline};
-///
-/// let loaded = LoadedBaseline {
-///     commit: "0123456789abcdef0123456789abcdef01234567".into(),
-///     release: "v2026.09.0".into(),
-///     baseline: Baseline::parse("serde 1.0\n").expect("valid baseline"),
-/// };
-/// assert_eq!(loaded.release, "v2026.09.0");
-/// ```
-#[derive(Debug, Clone)]
-pub struct LoadedBaseline {
-    /// Git commit for a legacy source, or SHA-256 digest for a project copy.
-    pub commit: String,
-    /// Baseline release selected by the shared current-policy file.
-    pub release: String,
-    /// Parsed and validated baseline.
-    pub baseline: Baseline,
-}
+#[path = "source/internal/current_policy.rs"]
+mod current_policy;
+#[path = "source/loaded_baseline.rs"]
+mod loaded_baseline;
 
-/// Shared current-policy pointer installed beside the project baseline.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CurrentPolicy {
-    /// Release name shared by all projects after an infrastructure update.
-    baseline: String,
-}
+use current_policy::CurrentPolicy;
+pub use loaded_baseline::LoadedBaseline;
 
 /// Loads the current baseline installed inside one project.
 ///
@@ -70,6 +43,14 @@ struct CurrentPolicy {
 /// Returns a configuration or baseline error if the pointer is missing or
 /// malformed, if its release name is unsafe, or if the selected file is
 /// missing or invalid. No network access occurs.
+///
+/// # Parameters
+///
+/// * `project` - Project root containing the installed shared policy.
+///
+/// # Returns
+///
+/// Returns the parsed baseline and its installed content digest.
 pub fn load_project_baseline(project: &Utf8Path) -> Result<LoadedBaseline, PolicyError> {
     let root = project.join(".infra/dependency/policy");
     let current_path = root.join("current.toml");
@@ -188,6 +169,19 @@ pub fn load_baseline(reference: &ProjectConfig, cache: &Utf8Path) -> Result<Load
 }
 
 /// Converts a file URL into the UTF-8 local path containing the baseline.
+///
+/// # Parameters
+///
+/// * `source` - Parsed file URL for the local policy repository.
+///
+/// # Returns
+///
+/// Returns the local policy repository path.
+///
+/// # Errors
+///
+/// Returns a source error if the URL cannot be represented as a UTF-8 local
+/// path.
 fn file_source_root(source: &Url) -> Result<Utf8PathBuf, PolicyError> {
     let root = source.to_file_path().map_err(|_| PolicyError::Source {
         message: "file policy source has no local path".into(),
@@ -198,6 +192,21 @@ fn file_source_root(source: &Url) -> Result<Utf8PathBuf, PolicyError> {
 }
 
 /// Clones or refreshes a Git source and checks out its requested revision.
+///
+/// # Parameters
+///
+/// * `reference` - Validated source URL and exact commit to load.
+/// * `cache` - Parent directory used to store the Git checkout.
+///
+/// # Returns
+///
+/// Returns the checkout path after confirming its `HEAD` matches the pinned
+/// revision.
+///
+/// # Errors
+///
+/// Returns a source error when Git operations fail or the checkout revision
+/// differs from the requested commit.
 fn load_git_source(reference: &ProjectConfig, cache: &Utf8Path) -> Result<Utf8PathBuf, PolicyError> {
     let cache = absolute_path(cache)?;
     let source = reference.source.strip_prefix("git+").unwrap_or(&reference.source);
@@ -224,6 +233,20 @@ fn load_git_source(reference: &ProjectConfig, cache: &Utf8Path) -> Result<Utf8Pa
 }
 
 /// Returns an absolute UTF-8 path without requiring the path to exist.
+///
+/// # Parameters
+///
+/// * `path` - Path to make absolute.
+///
+/// # Returns
+///
+/// Returns the original path when absolute, or the current directory joined
+/// with it when relative.
+///
+/// # Errors
+///
+/// Returns a source error if the current directory cannot be read or is not
+/// valid UTF-8.
 fn absolute_path(path: &Utf8Path) -> Result<Utf8PathBuf, PolicyError> {
     if path.is_absolute() {
         return Ok(path.to_owned());
@@ -231,6 +254,21 @@ fn absolute_path(path: &Utf8Path) -> Result<Utf8PathBuf, PolicyError> {
     absolute_path_from_current_dir(path, std::env::current_dir())
 }
 
+/// Resolves a relative UTF-8 path against an already-read current directory.
+///
+/// # Parameters
+///
+/// * `path` - Relative path to resolve.
+/// * `current` - Result of reading the process current directory.
+///
+/// # Returns
+///
+/// Returns the current directory joined with `path`.
+///
+/// # Errors
+///
+/// Returns a source error if reading the current directory failed or its path
+/// is not valid UTF-8.
 fn absolute_path_from_current_dir(
     path: &Utf8Path,
     current: std::io::Result<std::path::PathBuf>,
@@ -245,6 +283,14 @@ fn absolute_path_from_current_dir(
 }
 
 /// Creates a stable cache directory name for a source URL.
+///
+/// # Parameters
+///
+/// * `source` - Source URL whose cache key is generated.
+///
+/// # Returns
+///
+/// Returns a `git-` prefixed hexadecimal hash suitable for a directory name.
 fn git_cache_name(source: &str) -> String {
     let mut hasher = DefaultHasher::new();
     source.hash(&mut hasher);
@@ -252,6 +298,20 @@ fn git_cache_name(source: &str) -> String {
 }
 
 /// Runs Git in an existing repository and returns trimmed UTF-8 stdout.
+///
+/// # Parameters
+///
+/// * `repository` - Existing Git repository in which the command runs.
+/// * `arguments` - Git subcommand and its arguments.
+///
+/// # Returns
+///
+/// Returns trimmed standard output.
+///
+/// # Errors
+///
+/// Returns a source error if Git cannot start, exits unsuccessfully, or emits
+/// non-UTF-8 output.
 #[inline]
 fn run_git(repository: &Utf8Path, arguments: &[&str]) -> Result<String, PolicyError> {
     run_git_in(repository, arguments)
@@ -259,10 +319,40 @@ fn run_git(repository: &Utf8Path, arguments: &[&str]) -> Result<String, PolicyEr
 
 /// Runs Git in a directory and maps process or output failures to policy
 /// errors.
+///
+/// # Parameters
+///
+/// * `directory` - Working directory for the Git subprocess.
+/// * `arguments` - Git subcommand and its arguments.
+///
+/// # Returns
+///
+/// Returns trimmed standard output.
+///
+/// # Errors
+///
+/// Returns a source error if Git cannot start, exits unsuccessfully, or emits
+/// non-UTF-8 output.
 fn run_git_in(directory: &Utf8Path, arguments: &[&str]) -> Result<String, PolicyError> {
     run_git_in_with_executable(directory, arguments, std::ffi::OsStr::new("git"))
 }
 
+/// Runs a selected executable with Git arguments and validates its output.
+///
+/// # Parameters
+///
+/// * `directory` - Working directory for the subprocess.
+/// * `arguments` - Arguments passed to the executable.
+/// * `executable` - Executable name or path to launch.
+///
+/// # Returns
+///
+/// Returns trimmed UTF-8 standard output.
+///
+/// # Errors
+///
+/// Returns a source error if the process cannot start, exits unsuccessfully,
+/// or produces non-UTF-8 output.
 fn run_git_in_with_executable(
     directory: &Utf8Path,
     arguments: &[&str],
@@ -292,6 +382,21 @@ fn run_git_in_with_executable(
 }
 
 /// Reads and validates the selected baseline file from a source root.
+///
+/// # Parameters
+///
+/// * `reference` - Validated project policy selecting the release.
+/// * `root` - Local policy repository root.
+/// * `commit` - Revision or digest to store in the loaded baseline identity.
+///
+/// # Returns
+///
+/// Returns the parsed baseline with its release and source identity.
+///
+/// # Errors
+///
+/// Returns a baseline error if no unique supported baseline file can be read
+/// or parsed.
 fn load_baseline_from_root(
     reference: &ProjectConfig,
     root: Utf8PathBuf,
@@ -366,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_baseline_layouts_and_failures() {
+    fn test_resolves_baseline_layouts_and_failures() {
         let temporary = tempfile::tempdir().expect("temporary policy");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
         let baseline_dir = root.join("conf/policy/baselines");
@@ -395,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_the_installed_project_baseline_and_rejects_ambiguous_formats() {
+    fn test_loads_the_installed_project_baseline_and_rejects_ambiguous_formats() {
         let temporary = tempfile::tempdir().expect("temporary project");
         let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         let policy = project.join(".infra/dependency/policy");
@@ -430,7 +535,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_a_baseline_from_a_pinned_local_git_source() {
+    fn test_loads_a_baseline_from_a_pinned_local_git_source() {
         let temporary = tempfile::tempdir().expect("temporary repositories");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 root");
         let remote = root.join("remote.git");
@@ -459,7 +564,7 @@ mod tests {
     }
 
     #[test]
-    fn covers_source_path_and_git_helpers() {
+    fn test_covers_source_path_and_git_helpers() {
         assert!(file_source_root(&url::Url::parse("https://example.invalid").unwrap()).is_err());
         assert!(file_source_root(&url::Url::parse("file:///tmp/%FF").unwrap()).is_err());
         assert!(absolute_path(Utf8Path::new("relative-cache")).unwrap().is_absolute());
@@ -498,7 +603,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_non_utf8_git_output() {
+    fn test_reports_non_utf8_git_output() {
         let temporary = tempfile::tempdir().expect("temporary repository");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 repository path");
         for args in [
@@ -518,7 +623,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn rejects_a_non_utf8_dynamic_policy_root() {
+    fn test_rejects_a_non_utf8_dynamic_policy_root() {
         use std::os::unix::ffi::OsStringExt;
 
         let _environment_lock = POLICY_ROOT_ENV.lock().unwrap();
@@ -552,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_policy_from_the_dynamic_git_root() {
+    fn test_loads_policy_from_the_dynamic_git_root() {
         let _environment_lock = POLICY_ROOT_ENV.lock().unwrap();
         let temporary = tempfile::tempdir().expect("temporary policy repository");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");

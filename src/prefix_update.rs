@@ -24,32 +24,19 @@ use toml_edit::value;
 
 use crate::PolicyError;
 
-#[derive(Debug, Clone)]
-struct LocalCrate {
-    path: Utf8PathBuf,
-    version: Version,
-}
+#[path = "prefix_update/internal/change.rs"]
+mod change;
+#[path = "prefix_update/internal/dependency_source.rs"]
+mod dependency_source;
+#[path = "prefix_update/internal/local_crate.rs"]
+mod local_crate;
+#[path = "prefix_update/internal/manifest_plan.rs"]
+mod manifest_plan;
 
-#[derive(Debug, Clone)]
-enum DependencySource {
-    Registry,
-    Path(Utf8PathBuf),
-}
-
-#[derive(Debug)]
-struct Change {
-    manifest: Utf8PathBuf,
-    package: String,
-    old: String,
-    new: String,
-}
-
-#[derive(Debug)]
-struct ManifestPlan {
-    path: Utf8PathBuf,
-    document: DocumentMut,
-    changes: Vec<Change>,
-}
+use change::Change;
+use dependency_source::DependencySource;
+use local_crate::LocalCrate;
+use manifest_plan::ManifestPlan;
 
 /// Updates matching dependencies in every Cargo manifest below `project`.
 ///
@@ -62,6 +49,18 @@ struct ManifestPlan {
 /// Returns [`PolicyError::PrefixUpdate`] when a manifest is invalid, a
 /// registry version cannot be queried, or a selected dependency cannot be
 /// rewritten safely.
+///
+/// # Parameters
+///
+/// * `project` - Project root whose Cargo manifests are updated.
+/// * `prefixes` - Dependency name prefixes selecting the declarations to
+///   update.
+/// * `dry_run` - When true, prints planned edits without writing manifests.
+///
+/// # Returns
+///
+/// Returns `Ok(())` after every selected manifest has been planned and, unless
+/// `dry_run` is true, written.
 pub(crate) fn update_prefix_dependencies(
     project: &Utf8Path,
     prefixes: &[String],
@@ -124,6 +123,28 @@ pub(crate) fn update_prefix_dependencies(
     Ok(())
 }
 
+/// Collects dependency declarations from every dependency table in one
+/// manifest.
+///
+/// # Parameters
+///
+/// * `document` - Parsed manifest to inspect and update in memory.
+/// * `manifest` - Path used to identify planned edits.
+/// * `manifest_dir` - Directory used to resolve local dependency paths.
+/// * `prefixes` - Dependency prefixes selected by the caller.
+/// * `latest_versions` - Per-package registry version cache for this update.
+/// * `local_crates` - Per-package local source cache for this update.
+/// * `changes` - Output list receiving each changed declaration.
+///
+/// # Returns
+///
+/// Returns `Ok(())` after processing the standard, workspace, and target
+/// dependency tables.
+///
+/// # Errors
+///
+/// Returns a prefix-update error if a selected declaration cannot be resolved
+/// or rewritten.
 fn update_document(
     document: &mut DocumentMut,
     manifest: &Utf8Path,
@@ -183,6 +204,26 @@ fn update_document(
     Ok(())
 }
 
+/// Plans updates for matching entries in one Cargo dependency table.
+///
+/// # Parameters
+///
+/// * `table` - Dependency table to inspect and mutate.
+/// * `manifest` - Manifest path associated with the table.
+/// * `manifest_dir` - Directory used to resolve local paths.
+/// * `prefixes` - Dependency prefixes selected by the caller.
+/// * `latest_versions` - Per-package registry version cache.
+/// * `local_crates` - Per-package local source cache.
+/// * `changes` - Output list receiving changed declarations.
+///
+/// # Returns
+///
+/// Returns `Ok(())` after all selected entries are planned.
+///
+/// # Errors
+///
+/// Returns a prefix-update error if a selected dependency cannot be resolved
+/// or safely rewritten.
 fn update_dependency_table(
     table: &mut dyn TableLike,
     manifest: &Utf8Path,
@@ -254,6 +295,16 @@ fn update_dependency_table(
     Ok(())
 }
 
+/// Returns the effective package name for a dependency declaration.
+///
+/// # Parameters
+///
+/// * `item` - Cargo dependency value, possibly containing a `package` rename.
+/// * `key` - Manifest key used when no rename is present.
+///
+/// # Returns
+///
+/// Returns the renamed package name when present, or `key` otherwise.
 fn dependency_package_name(item: &Item, key: &str) -> String {
     dependency_table(item)
         .and_then(|table| table.get("package"))
@@ -262,6 +313,15 @@ fn dependency_package_name(item: &Item, key: &str) -> String {
         .unwrap_or_else(|| key.to_owned())
 }
 
+/// Reads an optional local path from a dependency declaration.
+///
+/// # Parameters
+///
+/// * `item` - Cargo dependency value to inspect.
+///
+/// # Returns
+///
+/// Returns the declared path when the value is a table with a string `path`.
 fn dependency_path(item: &Item) -> Option<Utf8PathBuf> {
     dependency_table(item)
         .and_then(|table| table.get("path"))
@@ -269,6 +329,16 @@ fn dependency_path(item: &Item) -> Option<Utf8PathBuf> {
         .map(Utf8PathBuf::from)
 }
 
+/// Reports whether a declaration pins a prerelease version requirement.
+///
+/// # Parameters
+///
+/// * `item` - Cargo dependency value to inspect.
+///
+/// # Returns
+///
+/// Returns true when a valid parsed requirement contains a prerelease
+/// comparator.
 fn has_prerelease_requirement(item: &Item) -> bool {
     let requirement = item.as_str().or_else(|| {
         dependency_table(item)
@@ -285,6 +355,15 @@ fn has_prerelease_requirement(item: &Item) -> bool {
         })
 }
 
+/// Reports whether a dependency entry inherits from workspace dependencies.
+///
+/// # Parameters
+///
+/// * `item` - Cargo dependency value to inspect.
+///
+/// # Returns
+///
+/// Returns true when the entry sets `workspace = true`.
 fn uses_workspace_dependency(item: &Item) -> bool {
     dependency_table(item)
         .and_then(|table| table.get("workspace"))
@@ -292,12 +371,38 @@ fn uses_workspace_dependency(item: &Item) -> bool {
         == Some(true)
 }
 
+/// Views either supported dependency-table representation uniformly.
+///
+/// # Parameters
+///
+/// * `item` - Cargo dependency value to inspect.
+///
+/// # Returns
+///
+/// Returns a table-like view for inline or regular tables, and `None` for
+/// other values.
 fn dependency_table(item: &Item) -> Option<&dyn TableLike> {
     item.as_inline_table()
         .map(|table| table as &dyn TableLike)
         .or_else(|| item.as_table().map(|table| table as &dyn TableLike))
 }
 
+/// Rewrites one dependency value while retaining its supported table form.
+///
+/// # Parameters
+///
+/// * `item` - Dependency declaration to update.
+/// * `requirement` - New Cargo requirement string.
+/// * `source` - Registry or local path source selected for the dependency.
+///
+/// # Returns
+///
+/// Returns `Ok(())` after applying the version and source fields.
+///
+/// # Errors
+///
+/// Returns a prefix-update error when the declaration has an unsupported
+/// value shape.
 fn update_dependency_item(item: &mut Item, requirement: &str, source: &DependencySource) -> Result<(), PolicyError> {
     match item {
         Item::Value(Value::String(_)) => match source {
@@ -320,6 +425,13 @@ fn update_dependency_item(item: &mut Item, requirement: &str, source: &Dependenc
     Ok(())
 }
 
+/// Sets the version and source fields in an inline dependency table.
+///
+/// # Parameters
+///
+/// * `table` - Inline table to update.
+/// * `requirement` - New Cargo requirement string.
+/// * `source` - Registry or local path source selected for the dependency.
 fn update_inline_table(table: &mut InlineTable, requirement: &str, source: &DependencySource) {
     table.insert("version", Value::from(requirement));
     match source {
@@ -331,6 +443,13 @@ fn update_inline_table(table: &mut InlineTable, requirement: &str, source: &Depe
     }
 }
 
+/// Sets the version and source fields in a regular dependency table.
+///
+/// # Parameters
+///
+/// * `table` - Table-like declaration to update.
+/// * `requirement` - New Cargo requirement string.
+/// * `source` - Registry or local path source selected for the dependency.
 fn update_table(table: &mut dyn TableLike, requirement: &str, source: &DependencySource) {
     table.insert("version", value(requirement));
     match source {
@@ -342,18 +461,45 @@ fn update_table(table: &mut dyn TableLike, requirement: &str, source: &Dependenc
     }
 }
 
+/// Removes fields that select a dependency source, including path and Git data.
+///
+/// # Parameters
+///
+/// * `table` - Dependency table to clear of source-selection fields.
 fn remove_source_keys(table: &mut dyn TableLike) {
     for key in ["path", "git", "branch", "tag", "rev", "registry", "registry-index"] {
         table.remove(key);
     }
 }
 
+/// Removes Git and registry selectors while retaining an explicitly set path.
+///
+/// # Parameters
+///
+/// * `table` - Dependency table to clear of Git and registry fields.
 fn remove_git_keys(table: &mut dyn TableLike) {
     for key in ["git", "branch", "tag", "rev", "registry", "registry-index"] {
         table.remove(key);
     }
 }
 
+/// Finds Cargo manifests recursively below a project root.
+///
+/// Hidden directories and `target` are skipped; the root manifest is always
+/// included.
+///
+/// # Parameters
+///
+/// * `root` - Project root to scan.
+///
+/// # Returns
+///
+/// Returns sorted, de-duplicated manifest paths.
+///
+/// # Errors
+///
+/// Returns a prefix-update error if a directory cannot be read or a path is
+/// not valid UTF-8.
 fn discover_manifests(root: &Utf8Path) -> Result<Vec<Utf8PathBuf>, PolicyError> {
     let mut manifests = vec![root.join("Cargo.toml")];
     let mut pending = vec![root.to_owned()];
@@ -387,6 +533,24 @@ fn discover_manifests(root: &Utf8Path) -> Result<Vec<Utf8PathBuf>, PolicyError> 
     Ok(manifests)
 }
 
+/// Finds the newest stable local package matching a dependency.
+///
+/// An explicitly declared path is considered first, then sibling directories
+/// from the manifest directory through its ancestors.
+///
+/// # Parameters
+///
+/// * `manifest_dir` - Directory of the manifest declaring the dependency.
+/// * `package` - Effective package name to find.
+/// * `declared_path` - Optional path declared by the dependency itself.
+///
+/// # Returns
+///
+/// Returns the newest matching stable local crate, if one exists.
+///
+/// # Errors
+///
+/// Returns a prefix-update error if a directory cannot be scanned or read.
 fn find_local_crate(
     manifest_dir: &Utf8Path,
     package: &str,
@@ -452,6 +616,18 @@ fn find_local_crate(
     Ok(newest)
 }
 
+/// Reads a package name and stable version from a Cargo manifest.
+///
+/// Invalid, unreadable, or version-incomplete manifests are ignored because
+/// they cannot identify a usable local crate.
+///
+/// # Parameters
+///
+/// * `manifest` - Manifest path to inspect.
+///
+/// # Returns
+///
+/// Returns the package name and parsed version when both are available.
 fn read_package(manifest: &Utf8Path) -> Result<Option<(String, Version)>, PolicyError> {
     let Ok(text) = std::fs::read_to_string(manifest.as_std_path()) else {
         return Ok(None);
@@ -491,6 +667,15 @@ fn read_package(manifest: &Utf8Path) -> Result<Option<(String, Version)>, Policy
     Ok(Some((name.to_owned(), version)))
 }
 
+/// Finds a workspace package version declared by an ancestor manifest.
+///
+/// # Parameters
+///
+/// * `package_dir` - Package directory from which to search upward.
+///
+/// # Returns
+///
+/// Returns the first workspace package version found, if any.
 fn workspace_version(package_dir: &Utf8Path) -> Option<String> {
     let mut ancestor = Some(package_dir);
     while let Some(directory) = ancestor {
@@ -512,6 +697,21 @@ fn workspace_version(package_dir: &Utf8Path) -> Option<String> {
     None
 }
 
+/// Queries crates.io for the latest stable version of a package.
+///
+/// # Parameters
+///
+/// * `package` - Crates.io package name to query.
+///
+/// # Returns
+///
+/// Returns the latest stable version, or `None` when the crate has no stable
+/// release.
+///
+/// # Errors
+///
+/// Returns a prefix-update error for network, HTTP, response, or version
+/// parsing failures.
 fn latest_stable_version(package: &str) -> Result<Option<Version>, PolicyError> {
     let url = format!("https://crates.io/api/v1/crates/{package}");
     let output = Command::new("curl")
@@ -569,6 +769,21 @@ fn latest_stable_version(package: &str) -> Result<Option<Version>, PolicyError> 
     Ok(Some(version))
 }
 
+/// Computes a relative path from one existing directory to another.
+///
+/// # Parameters
+///
+/// * `from` - Existing directory that will contain the relative path.
+/// * `to` - Existing destination directory.
+///
+/// # Returns
+///
+/// Returns a path that resolves from `from` to `to`.
+///
+/// # Errors
+///
+/// Returns a prefix-update error if either path cannot be canonicalized or
+/// their relative path cannot be computed.
 fn relative_path(from: &Utf8Path, to: &Utf8Path) -> Result<Utf8PathBuf, PolicyError> {
     let from = from
         .canonicalize_utf8()
@@ -597,6 +812,15 @@ fn relative_path(from: &Utf8Path, to: &Utf8Path) -> Result<Utf8PathBuf, PolicyEr
     Ok(relative)
 }
 
+/// Creates the error variant used by prefix dependency updates.
+///
+/// # Parameters
+///
+/// * `message` - Context describing the rejected update operation.
+///
+/// # Returns
+///
+/// Returns a `PolicyError::PrefixUpdate` containing the supplied message.
 fn update_error(message: impl Into<String>) -> PolicyError {
     PolicyError::PrefixUpdate {
         message: message.into(),

@@ -15,41 +15,27 @@ use camino::Utf8PathBuf;
 use cargo_metadata::Metadata;
 use cargo_metadata::MetadataCommand;
 use cargo_metadata::Package;
-use serde::Deserialize;
-use serde::Serialize;
 
 use crate::PolicyError;
 
-/// A resolved package represented in a policy report.
-///
-/// # Examples
-///
-/// ```
-/// use qubit_infra_dependency::ResolvedPackage;
-///
-/// let package = ResolvedPackage {
-///     name: "serde".into(),
-///     version: semver::Version::parse("1.0.0").expect("valid version"),
-///     source: Some("registry+https://github.com/rust-lang/crates.io-index".into()),
-/// };
-/// assert_eq!(package.name, "serde");
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ResolvedPackage {
-    /// Cargo package name used in reports and diagnostics.
-    pub name: String,
-    /// Version selected by Cargo for this package.
-    pub version: semver::Version,
-    /// Registry, Git, or path source identifier, when Cargo reports one.
-    pub source: Option<String>,
-}
+#[path = "cargo/resolved_package.rs"]
+mod resolved_package;
+#[path = "cargo/internal/tool_defaults.rs"]
+mod tool_defaults;
 
-#[derive(Deserialize)]
-struct ToolDefaults {
-    build_toolchain: String,
-}
+pub use resolved_package::ResolvedPackage;
+use tool_defaults::ToolDefaults;
 
 /// Selects the project build toolchain for Cargo subprocesses.
+///
+/// # Parameters
+///
+/// * `project` - Cargo project root whose `.infra/tools/defaults.toml` file
+///   selects the toolchain.
+///
+/// # Returns
+///
+/// Returns the nonempty configured toolchain name.
 ///
 /// # Errors
 ///
@@ -86,6 +72,19 @@ pub(crate) fn build_toolchain(project: &Utf8Path) -> Result<String, PolicyError>
 
 /// Loads root-package Cargo metadata without resolving or updating
 /// dependencies.
+///
+/// # Parameters
+///
+/// * `project` - Cargo project root whose manifest should be inspected.
+///
+/// # Returns
+///
+/// Returns the metadata and the root package, if the manifest defines one.
+///
+/// # Errors
+///
+/// Returns a configuration error if toolchain defaults are invalid, or a
+/// Cargo error if Cargo cannot parse the manifest.
 pub(crate) fn load_metadata(project: &Utf8Path) -> Result<(Metadata, Option<Package>), PolicyError> {
     let toolchain = build_toolchain(project)?;
     let manifest = project.join("Cargo.toml");
@@ -102,6 +101,20 @@ pub(crate) fn load_metadata(project: &Utf8Path) -> Result<(Metadata, Option<Pack
 }
 
 /// Returns the Cargo workspace root without resolving dependencies.
+///
+/// # Parameters
+///
+/// * `project` - Cargo project root whose workspace should be located.
+/// * `toolchain` - Toolchain name passed to the Cargo subprocess.
+///
+/// # Returns
+///
+/// Returns the canonical Cargo workspace root reported by Cargo.
+///
+/// # Errors
+///
+/// Returns a Cargo error if the subprocess cannot start, fails, or reports an
+/// invalid workspace path.
 pub(crate) fn workspace_root(project: &Utf8Path, toolchain: &str) -> Result<Utf8PathBuf, PolicyError> {
     let manifest = project.join("Cargo.toml");
     let output = Command::new("cargo")
@@ -118,6 +131,20 @@ pub(crate) fn workspace_root(project: &Utf8Path, toolchain: &str) -> Result<Utf8
     workspace_root_from_output(output)
 }
 
+/// Converts `cargo locate-project` output into its workspace directory.
+///
+/// # Parameters
+///
+/// * `output` - Result returned by the Cargo process invocation.
+///
+/// # Returns
+///
+/// Returns the parent directory of the reported workspace manifest.
+///
+/// # Errors
+///
+/// Returns a Cargo error when the process failed, its output is not UTF-8, or
+/// the reported manifest has no parent directory.
 fn workspace_root_from_output(output: std::io::Result<std::process::Output>) -> Result<Utf8PathBuf, PolicyError> {
     let output = output.map_err(|error| PolicyError::Cargo {
         code: "DP201",
@@ -143,7 +170,20 @@ fn workspace_root_from_output(output: std::io::Result<std::process::Output>) -> 
         })
 }
 
-/// Loads the complete resolved graph while refusing to change Cargo.lock.
+/// Loads the complete resolved graph while refusing to change `Cargo.lock`.
+///
+/// # Parameters
+///
+/// * `project` - Cargo project root whose locked dependency graph is loaded.
+///
+/// # Returns
+///
+/// Returns Cargo metadata for all resolved packages.
+///
+/// # Errors
+///
+/// Returns a configuration error for invalid toolchain defaults or a Cargo
+/// error if locked metadata cannot be loaded.
 pub(crate) fn load_locked_metadata(project: &Utf8Path) -> Result<Metadata, PolicyError> {
     let toolchain = build_toolchain(project)?;
     let manifest = project.join("Cargo.toml");
@@ -157,7 +197,16 @@ pub(crate) fn load_locked_metadata(project: &Utf8Path) -> Result<Metadata, Polic
     })
 }
 
-/// Converts Cargo metadata packages into stable report records.
+/// Converts Cargo metadata packages into report records in Cargo's package
+/// order.
+///
+/// # Parameters
+///
+/// * `metadata` - Cargo metadata containing the resolved packages.
+///
+/// # Returns
+///
+/// Returns one report record for each package in the metadata.
 pub(crate) fn resolved_packages(metadata: &Metadata) -> Vec<ResolvedPackage> {
     metadata
         .packages
@@ -207,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_toolchain_and_reports_bad_defaults() {
+    fn test_reads_toolchain_and_reports_bad_defaults() {
         let (_temporary, root) = project();
         assert_eq!(build_toolchain(&root).unwrap(), "1.94.0");
         std::fs::write(root.join(".infra/tools/defaults.toml"), "build_toolchain = \" \"\n").unwrap();
@@ -219,7 +268,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn maps_workspace_process_and_output_failures() {
+    fn test_maps_workspace_process_and_output_failures() {
         use std::os::unix::process::ExitStatusExt;
 
         let start_error = workspace_root_from_output(Err(std::io::Error::other("missing cargo")))
@@ -244,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn loads_project_metadata_and_workspace_root() {
+    fn test_loads_project_metadata_and_workspace_root() {
         let (_temporary, root) = project();
         let (metadata, package) = load_metadata(&root).expect("metadata");
         assert_eq!(package.unwrap().name, "coverage-fixture");
@@ -265,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_registry_prefix_and_path_dependencies() {
+    fn test_classifies_registry_prefix_and_path_dependencies() {
         let (_temporary, root) = project();
         std::fs::create_dir_all(root.join("local/src")).expect("local dependency");
         std::fs::write(

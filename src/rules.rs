@@ -68,6 +68,13 @@ pub fn evaluate(
     })
 }
 
+/// Adds violations for resolved packages that fall below configured minimums.
+///
+/// # Parameters
+///
+/// * `metadata` - Cargo metadata containing the resolved package graph.
+/// * `baseline` - Requirements that apply to resolved package versions.
+/// * `violations` - Output collection for policy violations.
 fn check_resolved_dependencies(
     metadata: &cargo_metadata::Metadata,
     baseline: &Baseline,
@@ -100,6 +107,14 @@ fn check_resolved_dependencies(
     }
 }
 
+/// Adds violations for direct declarations that differ from the baseline.
+///
+/// # Parameters
+///
+/// * `root` - Cargo package whose direct declarations are checked.
+/// * `config` - Project policy used to identify internal dependencies.
+/// * `baseline` - Direct dependency requirements to enforce.
+/// * `violations` - Output collection for policy violations.
 fn check_direct_dependencies(
     root: &cargo_metadata::Package,
     config: &ProjectConfig,
@@ -144,7 +159,7 @@ mod tests {
     use crate::Violation;
 
     #[test]
-    fn reports_resolved_packages_below_the_baseline_minimum() {
+    fn test_reports_resolved_packages_below_the_baseline_minimum() {
         let temporary = tempfile::tempdir().expect("temporary project");
         let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         std::fs::write(

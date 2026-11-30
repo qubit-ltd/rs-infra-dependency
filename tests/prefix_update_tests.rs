@@ -1,3 +1,11 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
+
 use std::fs;
 use std::process::Command;
 
@@ -46,7 +54,7 @@ fn fake_missing_crates_io(temp: &tempfile::TempDir) -> std::path::PathBuf {
 
 #[cfg(unix)]
 #[test]
-fn preserves_prerelease_requirement_when_crates_io_has_no_stable_release() {
+fn test_preserves_prerelease_requirement_when_crates_io_has_no_stable_release() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let root = Utf8Path::from_path(temp.path()).expect("UTF-8 temp path");
     let project = root.join("project");
@@ -79,7 +87,7 @@ fn preserves_prerelease_requirement_when_crates_io_has_no_stable_release() {
 
 #[cfg(unix)]
 #[test]
-fn resolves_nested_declared_path_when_crate_has_no_crates_io_release() {
+fn test_resolves_nested_declared_path_when_crate_has_no_crates_io_release() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let root = Utf8Path::from_path(temp.path()).expect("UTF-8 temp path");
     let project = root.join("project");
@@ -121,7 +129,7 @@ fn resolves_nested_declared_path_when_crate_has_no_crates_io_release() {
 
 #[cfg(unix)]
 #[test]
-fn updates_fixture_to_newer_local_crate_and_preserves_other_fields() {
+fn test_updates_fixture_to_newer_local_crate_and_preserves_other_fields() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let root = Utf8Path::from_path(temp.path()).expect("UTF-8 temp path");
     let project = root.join("project");
@@ -164,7 +172,7 @@ fn updates_fixture_to_newer_local_crate_and_preserves_other_fields() {
 
 #[cfg(unix)]
 #[test]
-fn switches_path_dependency_to_crates_io_when_local_version_is_older() {
+fn test_switches_path_dependency_to_crates_io_when_local_version_is_older() {
     let temp = tempfile::tempdir().expect("temporary directory");
     let root = Utf8Path::from_path(temp.path()).expect("UTF-8 temp path");
     let project = root.join("project");

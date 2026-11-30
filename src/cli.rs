@@ -436,7 +436,7 @@ mod tests {
     use super::excluded_projects;
 
     #[test]
-    fn discovers_nested_crates_and_skips_ignored_directories() {
+    fn test_discovers_nested_crates_and_skips_ignored_directories() {
         let temporary = tempfile::tempdir().expect("temporary project");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 root");
         for relative in [
@@ -506,7 +506,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn reports_discovery_errors_for_missing_roots_and_non_utf8_nested_paths() {
+    fn test_reports_discovery_errors_for_missing_roots_and_non_utf8_nested_paths() {
         use std::os::unix::ffi::OsStringExt;
 
         let temporary = tempfile::tempdir().expect("temporary project");

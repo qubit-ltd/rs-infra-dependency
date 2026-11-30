@@ -95,13 +95,21 @@ impl Baseline {
     }
 
     /// Parses a TOML baseline containing `direct` and `resolved` tables.
+    ///
+    /// # Parameters
+    ///
+    /// * `text` - TOML document containing the baseline rules.
     pub fn parse_toml(text: &str) -> Result<Self, PolicyError> {
+        /// The format-versioned TOML representation of a dependency baseline.
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Document {
+            /// Baseline schema version, currently `3`.
             format: u32,
+            /// Direct dependency requirements keyed by package name.
             #[serde(default)]
             direct: BTreeMap<String, String>,
+            /// Resolved package minimums keyed by package name.
             #[serde(default)]
             resolved: BTreeMap<String, String>,
         }
@@ -169,6 +177,20 @@ impl Baseline {
     }
 }
 
+/// Parses and validates direct requirements or resolved-package minimums.
+///
+/// # Parameters
+///
+/// * `rules` - Raw package requirements keyed by Cargo package name.
+/// * `resolved` - Whether each rule must be a stable lower bound.
+///
+/// # Returns
+///
+/// Returns the validated requirements keyed by package name.
+///
+/// # Errors
+///
+/// Returns [`PolicyError::InvalidBaseline`] for an invalid name or requirement.
 fn parse_rules(
     rules: BTreeMap<String, String>,
     resolved: bool,
@@ -212,6 +234,15 @@ fn parse_rules(
 }
 
 /// Creates the structured error for a malformed baseline line.
+///
+/// # Parameters
+///
+/// * `line_number` - One-based line number in the input.
+/// * `line` - Malformed line contents.
+///
+/// # Returns
+///
+/// Returns an error identifying the expected fields and offending line.
 fn invalid_line(line_number: usize, line: &str) -> PolicyError {
     PolicyError::InvalidBaseline {
         message: format!("line {line_number}: expected `<package> <requirement>`, found {line:?}"),
@@ -219,6 +250,15 @@ fn invalid_line(line_number: usize, line: &str) -> PolicyError {
 }
 
 /// Checks the restricted package-name grammar accepted by baseline files.
+///
+/// # Parameters
+///
+/// * `name` - Candidate Cargo package name.
+///
+/// # Returns
+///
+/// Returns `true` when the name contains only ASCII letters, digits, `-`, or
+/// `_`.
 fn is_package_name(name: &str) -> bool {
     !name.is_empty()
         && name
@@ -231,7 +271,7 @@ mod tests {
     use super::Baseline;
 
     #[test]
-    fn exposes_direct_and_resolved_requirements_through_library_iterators() {
+    fn test_exposes_direct_and_resolved_requirements_through_library_iterators() {
         let baseline =
             Baseline::parse_toml("format = 3\n[direct]\nserde = \"^1.0\"\n[resolved]\nrustls = \">=0.23.45\"\n")
                 .expect("TOML baseline");

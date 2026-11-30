@@ -422,7 +422,10 @@ fn test_inventory_warns_when_defaults_are_missing() {
         .expect("run inventory");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"), "{stdout}");
+    assert!(
+        stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"),
+        "{stdout}"
+    );
     assert!(stdout.contains(path.to_str().expect("UTF-8 path")), "{stdout}");
 }
 
@@ -441,6 +444,9 @@ fn test_inventory_warns_and_falls_back_from_a_broken_new_defaults_link() {
         .expect("run inventory");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"), "{stdout}");
+    assert!(
+        stdout.contains("could not load toolchain defaults; using Cargo's default toolchain"),
+        "{stdout}"
+    );
     assert!(stdout.contains(new_path.to_str().expect("UTF-8 path")), "{stdout}");
 }

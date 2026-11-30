@@ -70,3 +70,6 @@ external/
 *.rar
 *.7z
 __pycache__/
+
+!/.infra/coverage/
+!/.infra/coverage/coverage.json

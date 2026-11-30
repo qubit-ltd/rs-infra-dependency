@@ -298,7 +298,7 @@ mod tests {
     use super::render_inventory_markdown;
 
     #[test]
-    fn renders_inventory_json_and_markdown_from_the_library_target() {
+    fn test_renders_inventory_json_and_markdown_from_the_library_target() {
         let inventory = Inventory {
             schema_version: 1,
             projects: Vec::new(),

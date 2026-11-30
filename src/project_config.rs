@@ -150,7 +150,7 @@ mod tests {
     use super::ProjectConfig;
 
     #[test]
-    fn project_policy_can_select_a_baseline_without_pinning_its_source() {
+    fn test_project_policy_can_select_a_baseline_without_pinning_its_source() {
         let config: ProjectConfig =
             toml::from_str("format = 2\nbaseline = \"v2026.09.14\"\ninternal-prefixes = [\"qubit-\"]\n").unwrap();
 
@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_or_invalid_legacy_configurations() {
+    fn test_rejects_unsupported_or_invalid_legacy_configurations() {
         for text in [
             "format = 1\nbaseline = \"v1\"",
             "format = 2\nbaseline = \"\"",
@@ -175,7 +175,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_valid_legacy_revision_and_shared_config() {
+    fn test_accepts_valid_legacy_revision_and_shared_config() {
         let legacy: ProjectConfig = toml::from_str(&format!(
             "format = 2\nbaseline = \"v1\"\nrevision = \"{}\"",
             "a".repeat(40)

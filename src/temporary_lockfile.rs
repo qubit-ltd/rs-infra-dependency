@@ -19,11 +19,28 @@ use crate::cargo::workspace_root;
 
 /// A lock file generated for one policy check and removed on cleanup.
 pub(crate) struct TemporaryLockfile {
+    /// Workspace lock file created for the temporary resolved-dependency check.
     path: Utf8PathBuf,
 }
 
 impl TemporaryLockfile {
     /// Ensures a lock file exists when resolved rules require one.
+    ///
+    /// # Parameters
+    ///
+    /// * `project` - Project root whose workspace lock file is required.
+    /// * `required` - Whether the selected policy contains resolved rules.
+    /// * `requested` - Whether the caller opted into temporary lock generation.
+    ///
+    /// # Returns
+    ///
+    /// Returns a cleanup guard when this call creates a lock file, or `None`
+    /// when no temporary file is needed.
+    ///
+    /// # Errors
+    ///
+    /// Returns a Cargo policy error when locating or generating the lock file
+    /// fails.
     pub(crate) fn prepare(project: &Utf8Path, required: bool, requested: bool) -> Result<Option<Self>, PolicyError> {
         if !required {
             return Ok(None);
@@ -74,6 +91,24 @@ impl TemporaryLockfile {
     }
 }
 
+/// Runs Cargo to create a temporary workspace lock file.
+///
+/// # Parameters
+///
+/// * `root` - Workspace directory used as the Cargo working directory.
+/// * `path` - Expected lock-file path, used to verify successful generation.
+/// * `manifest` - Cargo manifest path passed to the subprocess.
+/// * `toolchain` - Rust toolchain selected for the project.
+/// * `cargo_command` - Cargo executable to invoke.
+///
+/// # Returns
+///
+/// Returns `Ok(())` when Cargo exits successfully and creates the lock file.
+///
+/// # Errors
+///
+/// Returns a Cargo policy error when process startup or lock-file generation
+/// fails.
 fn generate_lockfile(
     root: &Utf8Path,
     path: &Utf8Path,
@@ -106,6 +141,7 @@ fn generate_lockfile(
 }
 
 impl Drop for TemporaryLockfile {
+    /// Removes the generated lock file when the guard leaves scope.
     fn drop(&mut self) {
         let _ = std::fs::remove_file(self.path.as_std_path());
     }
@@ -141,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_lockfile_generator_process_start_failure() {
+    fn test_reports_lockfile_generator_process_start_failure() {
         let (_temporary, root) = project();
         let missing_cargo = root.join("missing-cargo");
         let error = generate_lockfile(
@@ -157,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn handles_optional_existing_requested_and_cleanup_lockfiles() {
+    fn test_handles_optional_existing_requested_and_cleanup_lockfiles() {
         let (_temporary, root) = project();
         assert!(TemporaryLockfile::prepare(&root, false, false).unwrap().is_none());
         assert!(TemporaryLockfile::prepare(&root, true, false).is_err());
@@ -175,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_cleanup_failure_after_lockfile_disappears() {
+    fn test_reports_cleanup_failure_after_lockfile_disappears() {
         let (_temporary, root) = project();
         let lockfile = TemporaryLockfile::prepare(&root, true, true)
             .expect("generate lockfile")
@@ -185,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_relative_project_paths_and_reports_generation_failure() {
+    fn test_resolves_relative_project_paths_and_reports_generation_failure() {
         let temporary = tempfile::tempdir_in(".").expect("temporary project");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         std::fs::create_dir_all(root.join(".infra/tools")).expect("tool defaults directory");
@@ -219,9 +255,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn reports_when_the_current_directory_disappears_during_lockfile_preparation() {
+    fn test_reports_when_the_current_directory_disappears_during_lockfile_preparation() {
         const CHILD_TEST: &str =
-            "temporary_lockfile::tests::reports_when_the_current_directory_disappears_during_lockfile_preparation";
+            "temporary_lockfile::tests::test_reports_when_the_current_directory_disappears_during_lockfile_preparation";
         const CHILD_MODE: &str = "RS_INFRA_TEST_REMOVED_CURRENT_DIRECTORY";
 
         if std::env::var_os(CHILD_MODE).is_some() {

@@ -17,7 +17,7 @@ use qubit_infra_dependency::render_json;
 use qubit_infra_dependency::render_markdown;
 
 #[test]
-fn renders_empty_json_and_markdown_reports() {
+fn test_renders_empty_json_and_markdown_reports() {
     let report = Report {
         schema_version: 1,
         baseline: BaselineIdentity {
@@ -34,7 +34,7 @@ fn renders_empty_json_and_markdown_reports() {
 }
 
 #[test]
-fn renders_violation_code_in_markdown() {
+fn test_renders_violation_code_in_markdown() {
     let report = Report {
         schema_version: 1,
         baseline: BaselineIdentity {
@@ -54,7 +54,7 @@ fn renders_violation_code_in_markdown() {
 }
 
 #[test]
-fn exposes_stable_codes_and_messages_for_each_error_kind() {
+fn test_exposes_stable_codes_and_messages_for_each_error_kind() {
     let parse_error = toml::from_str::<ProjectConfig>("invalid").expect_err("invalid TOML");
     let errors = vec![
         PolicyError::ReadConfig {
@@ -101,7 +101,7 @@ fn exposes_stable_codes_and_messages_for_each_error_kind() {
 }
 
 #[test]
-fn constructs_report_identity_from_the_loaded_baseline() {
+fn test_constructs_report_identity_from_the_loaded_baseline() {
     let baseline = LoadedBaseline {
         commit: "deadbeef".into(),
         release: "v1".into(),

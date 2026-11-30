@@ -21,7 +21,7 @@ fn baseline() -> Baseline {
 }
 
 #[test]
-fn plans_num_bigint_version_replacement_without_writing() {
+fn test_plans_num_bigint_version_replacement_without_writing() {
     let plan = plan_sync(Utf8Path::new("tests/fixtures/sync-version-only"), &baseline()).expect("sync plan");
     assert_eq!(plan.manifest_edits.len(), 1);
     assert_eq!(plan.manifest_edits[0].dependency, "num-bigint");
@@ -29,13 +29,13 @@ fn plans_num_bigint_version_replacement_without_writing() {
 }
 
 #[test]
-fn blocks_inline_dependency_declarations() {
+fn test_blocks_inline_dependency_declarations() {
     let plan = plan_sync(Utf8Path::new("tests/fixtures/sync-feature-conflict"), &baseline()).expect("sync plan");
     assert_eq!(plan.manifest_edits[0].new, "0.4");
 }
 
 #[test]
-fn plans_and_applies_string_and_inline_dependency_replacements() {
+fn test_plans_and_applies_string_and_inline_dependency_replacements() {
     let directory = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
     std::fs::write(
@@ -55,7 +55,7 @@ fn plans_and_applies_string_and_inline_dependency_replacements() {
 }
 
 #[test]
-fn applies_same_crate_version_updates_to_normal_and_dev_dependencies() {
+fn test_applies_same_crate_version_updates_to_normal_and_dev_dependencies() {
     let directory = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
     std::fs::write(
@@ -75,7 +75,7 @@ fn applies_same_crate_version_updates_to_normal_and_dev_dependencies() {
 }
 
 #[test]
-fn plans_and_applies_target_specific_dependency_replacements() {
+fn test_plans_and_applies_target_specific_dependency_replacements() {
     let directory = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
     std::fs::write(
@@ -96,7 +96,7 @@ fn plans_and_applies_target_specific_dependency_replacements() {
 }
 
 #[test]
-fn reports_plan_and_manifest_errors() {
+fn test_reports_plan_and_manifest_errors() {
     let directory = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
     assert!(plan_sync(&project, &baseline()).is_err());
@@ -118,7 +118,7 @@ fn reports_plan_and_manifest_errors() {
 }
 
 #[test]
-fn rejects_edits_for_disappeared_dependencies_and_invalid_manifests() {
+fn test_rejects_edits_for_disappeared_dependencies_and_invalid_manifests() {
     let directory = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
     let manifest = project.join("Cargo.toml");
@@ -171,7 +171,7 @@ fn rejects_edits_for_disappeared_dependencies_and_invalid_manifests() {
 }
 
 #[test]
-fn skips_unchanged_local_and_workspace_dependencies_and_blocks_missing_versions() {
+fn test_skips_unchanged_local_and_workspace_dependencies_and_blocks_missing_versions() {
     let directory = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
     std::fs::write(

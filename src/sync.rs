@@ -85,6 +85,13 @@ pub fn plan_sync(project: &Utf8Path, baseline: &Baseline) -> Result<SyncPlan, Po
 }
 
 /// Plans version replacements for one Cargo dependency table.
+///
+/// # Parameters
+///
+/// * `plan` - Accumulates safe replacements and blocked declarations.
+/// * `manifest_path` - Manifest containing the dependency table.
+/// * `table` - Dependency declarations to inspect.
+/// * `baseline` - Requirements used to plan version replacements.
 fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLike, baseline: &Baseline) {
     for (name, item) in table.iter() {
         let Some(requirement) = baseline.requirement(name) else {
@@ -132,6 +139,14 @@ fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLi
 }
 
 /// Adds one manifest replacement and its corresponding compatibility update.
+///
+/// # Parameters
+///
+/// * `plan` - Plan receiving the manifest edit and lock update.
+/// * `path` - Manifest path containing the declaration.
+/// * `name` - Dependency name to update.
+/// * `old` - Existing requirement text.
+/// * `new` - Baseline requirement text.
 fn add_edit(plan: &mut SyncPlan, path: &Utf8Path, name: &str, old: String, new: &str) {
     plan.manifest_edits.push(FileEdit {
         path: path.to_string(),
@@ -179,11 +194,11 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
         })?;
         let mut updated = false;
         'tables: for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-            if let Some(table) = document.get_mut(table_name).and_then(Item::as_table_like_mut) {
-                if apply_edit_to_table(table, edit) {
-                    updated = true;
-                    break 'tables;
-                }
+            if let Some(table) = document.get_mut(table_name).and_then(Item::as_table_like_mut)
+                && apply_edit_to_table(table, edit)
+            {
+                updated = true;
+                break 'tables;
             }
         }
         if !updated && let Some(targets) = document.get_mut("target").and_then(Item::as_table_like_mut) {
@@ -192,11 +207,11 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
                     continue;
                 };
                 for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-                    if let Some(table) = target.get_mut(table_name).and_then(Item::as_table_like_mut) {
-                        if apply_edit_to_table(table, edit) {
-                            updated = true;
-                            break 'targets;
-                        }
+                    if let Some(table) = target.get_mut(table_name).and_then(Item::as_table_like_mut)
+                        && apply_edit_to_table(table, edit)
+                    {
+                        updated = true;
+                        break 'targets;
                     }
                 }
             }
@@ -214,6 +229,16 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
 }
 
 /// Applies a planned replacement to the matching declaration in one table.
+///
+/// # Parameters
+///
+/// * `table` - Mutable dependency table containing the declaration.
+/// * `edit` - Planned replacement with the expected current requirement.
+///
+/// # Returns
+///
+/// Returns `true` when the table contained a matching declaration and was
+/// updated.
 fn apply_edit_to_table(table: &mut dyn TableLike, edit: &FileEdit) -> bool {
     let Some(item) = table.get_mut(&edit.dependency) else {
         return false;
@@ -252,7 +277,7 @@ mod tests {
     use crate::SyncPlan;
 
     #[test]
-    fn applies_sync_edits_and_reports_read_and_parse_failures() {
+    fn test_applies_sync_edits_and_reports_read_and_parse_failures() {
         let temporary = tempfile::tempdir().expect("temporary project");
         let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         let manifest = project.join("Cargo.toml");
@@ -294,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn synchronizes_regular_dependency_tables() {
+    fn test_synchronizes_regular_dependency_tables() {
         let temporary = tempfile::tempdir().expect("temporary project");
         let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         let manifest = project.join("Cargo.toml");
@@ -319,7 +344,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn reports_a_manifest_write_failure() {
+    fn test_reports_a_manifest_write_failure() {
         let temporary = tempfile::tempdir().expect("temporary project");
         let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         let manifest = project.join("Cargo.toml");

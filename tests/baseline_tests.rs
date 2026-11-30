@@ -17,7 +17,7 @@ fn fixture_source(name: &str) -> String {
 }
 
 #[test]
-fn loads_a_text_baseline_with_patch_compatible_requirements() {
+fn test_loads_a_text_baseline_with_patch_compatible_requirements() {
     let reference = ProjectConfig {
         format: 2,
         source: fixture_source("policy-repo"),
@@ -38,7 +38,7 @@ fn loads_a_text_baseline_with_patch_compatible_requirements() {
 }
 
 #[test]
-fn rejects_an_unknown_release() {
+fn test_rejects_an_unknown_release() {
     let reference = ProjectConfig {
         format: 2,
         source: fixture_source("policy-repo"),
@@ -51,7 +51,7 @@ fn rejects_an_unknown_release() {
 }
 
 #[test]
-fn rejects_duplicate_or_malformed_text_rules() {
+fn test_rejects_duplicate_or_malformed_text_rules() {
     let duplicate = Baseline::parse("serde 1.0\nserde 1.0\n").expect_err("duplicate package must be rejected");
     assert_eq!(duplicate.code(), "DP103");
 
@@ -60,7 +60,7 @@ fn rejects_duplicate_or_malformed_text_rules() {
 }
 
 #[test]
-fn parses_direct_and_resolved_toml_rules() {
+fn test_parses_direct_and_resolved_toml_rules() {
     let baseline =
         Baseline::parse_toml("format = 3\n\n[direct]\nserde = \"^1.0\"\n\n[resolved]\nrustls = \">=0.23.45\"\n")
             .expect("TOML baseline");
@@ -77,14 +77,14 @@ fn parses_direct_and_resolved_toml_rules() {
 }
 
 #[test]
-fn rejects_non_minimum_resolved_requirement() {
+fn test_rejects_non_minimum_resolved_requirement() {
     let error = Baseline::parse_toml("format = 3\n[resolved]\nrustls = \"^0.23\"\n")
         .expect_err("caret is not a resolved minimum rule");
     assert!(error.to_string().contains(">=MAJOR.MINOR.PATCH"));
 }
 
 #[test]
-fn covers_baseline_iterators_and_invalid_input_paths() {
+fn test_covers_baseline_iterators_and_invalid_input_paths() {
     let baseline = Baseline::parse("zeta 2\nalpha 1\n").expect("baseline");
     let entries = baseline
         .iter()

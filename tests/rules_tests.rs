@@ -28,7 +28,7 @@ fn config(_project: &Utf8Path) -> ProjectConfig {
 }
 
 #[test]
-fn reports_a_direct_num_bigint_version_drift() {
+fn test_reports_a_direct_num_bigint_version_drift() {
     let project = Utf8PathBuf::from("tests/fixtures/num-bigint-05");
     let config = config(&project);
     let baseline = load_baseline(&config, Utf8Path::new("target/t3/cache")).expect("baseline");
@@ -37,7 +37,7 @@ fn reports_a_direct_num_bigint_version_drift() {
 }
 
 #[test]
-fn accepts_an_application_without_a_lockfile() {
+fn test_accepts_an_application_without_a_lockfile() {
     let project = Utf8PathBuf::from("tests/fixtures/application-no-lock");
     let config = config(&project);
     let baseline = load_baseline(&config, Utf8Path::new("target/t3/cache")).expect("baseline");
@@ -46,7 +46,7 @@ fn accepts_an_application_without_a_lockfile() {
 }
 
 #[test]
-fn reports_an_external_direct_dependency_missing_from_the_baseline() {
+fn test_reports_an_external_direct_dependency_missing_from_the_baseline() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
     std::fs::create_dir_all(project.join("src").as_std_path()).expect("source directory");
@@ -71,7 +71,7 @@ fn reports_an_external_direct_dependency_missing_from_the_baseline() {
 }
 
 #[test]
-fn skips_path_dependencies_classified_as_internal_by_prefix() {
+fn test_skips_path_dependencies_classified_as_internal_by_prefix() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
     std::fs::create_dir_all(project.join("src")).expect("source directory");
@@ -109,7 +109,7 @@ fn skips_path_dependencies_classified_as_internal_by_prefix() {
 }
 
 #[test]
-fn reports_a_resolved_package_below_its_minimum() {
+fn test_reports_a_resolved_package_below_its_minimum() {
     let project = Utf8PathBuf::from("tests/fixtures/num-bigint-04");
     let mut config = config(&project);
     config.baseline = "v2026.09.1".into();
