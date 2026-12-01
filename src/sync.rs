@@ -18,6 +18,7 @@ use toml_edit::value;
 use crate::Baseline;
 use crate::PolicyError;
 use crate::Violation;
+use crate::baseline::has_patch_comparator;
 
 #[path = "file_edit.rs"]
 mod file_edit;
@@ -185,6 +186,23 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
         });
     }
     for edit in &plan.manifest_edits {
+        let requirement =
+            semver::VersionReq::parse(&edit.new).map_err(|error| PolicyError::Sync {
+                message: format!(
+                    "invalid requirement {} for {}: {error}",
+                    edit.new, edit.dependency
+                ),
+            })?;
+        if has_patch_comparator(&requirement) {
+            return Err(PolicyError::Sync {
+                message: format!(
+                    "cannot write {} {}: dependency requirements may specify at most a minor version",
+                    edit.dependency, edit.new
+                ),
+            });
+        }
+    }
+    for edit in &plan.manifest_edits {
         let path = Utf8Path::new(&edit.path);
         let source = std::fs::read_to_string(path.as_std_path()).map_err(|error| PolicyError::Sync {
             message: format!("failed to read {}: {error}", edit.path),
@@ -325,21 +343,37 @@ mod tests {
         let manifest = project.join("Cargo.toml");
         std::fs::write(
             &manifest,
-            "[dependencies.ort]\nversion = \"=2.0.0-rc.12\"\noptional = true\n",
+            "[dependencies.serde]\nversion = \"^1.0\"\noptional = true\n",
         )
         .expect("manifest");
-        let baseline = Baseline::parse("ort >=2.0.0-rc.12,<2.1\n").expect("baseline");
+        let baseline = Baseline::parse("serde ^2.0\n").expect("baseline");
 
         let plan = plan_sync(&project, &baseline).expect("sync plan");
         assert_eq!(plan.manifest_edits.len(), 1);
-        assert_eq!(plan.manifest_edits[0].old, "=2.0.0-rc.12");
-        assert_eq!(plan.manifest_edits[0].new, ">=2.0.0-rc.12,<2.1");
+        assert_eq!(plan.manifest_edits[0].old, "^1.0");
+        assert_eq!(plan.manifest_edits[0].new, "^2.0");
 
         apply_sync(&plan).expect("apply sync");
 
         let updated = std::fs::read_to_string(manifest).expect("updated manifest");
-        assert!(updated.contains("version = \">=2.0.0-rc.12,<2.1\""));
+        assert!(updated.contains("version = \"^2.0\""));
         assert!(updated.contains("optional = true"));
+    }
+
+    #[test]
+    fn test_rejects_patch_baseline_edits_before_writing_any_manifest() {
+        let temporary = tempfile::tempdir().expect("temporary project");
+        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
+        let manifest = project.join("Cargo.toml");
+        let source = "[dependencies]\nserde = \"1.0\"\ntime = \"^0.3\"\n";
+        std::fs::write(&manifest, source).expect("manifest");
+        let baseline = Baseline::parse("serde 2.0\ntime ^0.3.41\n").expect("historical baseline");
+        let plan = plan_sync(&project, &baseline).expect("sync plan");
+
+        let error = apply_sync(&plan).expect_err("patch-level edit is forbidden");
+
+        assert!(error.to_string().contains("cannot write time ^0.3.41"));
+        assert_eq!(std::fs::read_to_string(manifest).expect("original manifest"), source);
     }
 
     #[cfg(unix)]

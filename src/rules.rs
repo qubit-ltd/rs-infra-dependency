@@ -14,6 +14,7 @@ use crate::Baseline;
 use crate::LoadedBaseline;
 use crate::PolicyError;
 use crate::ProjectConfig;
+use crate::baseline::has_patch_comparator;
 use crate::cargo::load_locked_metadata;
 use crate::cargo::load_metadata;
 use crate::cargo::resolved_packages;
@@ -51,6 +52,21 @@ pub fn evaluate(
 ) -> Result<Evaluation, PolicyError> {
     let (metadata, root) = load_metadata(project)?;
     let mut violations = Vec::new();
+    for package in &metadata.packages {
+        for dependency in &package.dependencies {
+            if has_patch_comparator(&dependency.req) {
+                violations.push(Violation {
+                    code: "DP205",
+                    crate_name: dependency.name.clone(),
+                    message: format!(
+                        "{} declares {}; dependency requirements may specify at most a minor version",
+                        package.manifest_path, dependency.req
+                    ),
+                    exception_id: None,
+                });
+            }
+        }
+    }
     if let Some(root) = root {
         check_direct_dependencies(&root, config, &baseline.baseline, &mut violations);
     }

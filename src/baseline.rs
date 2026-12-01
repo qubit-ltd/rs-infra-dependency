@@ -177,6 +177,16 @@ impl Baseline {
     }
 }
 
+/// Returns whether any comparator specifies a patch component.
+///
+/// * `requirement` - Parsed Cargo version requirement to inspect.
+pub(crate) fn has_patch_comparator(requirement: &VersionReq) -> bool {
+    requirement
+        .comparators
+        .iter()
+        .any(|comparator| comparator.patch.is_some())
+}
+
 /// Parses and validates direct requirements or resolved-package minimums.
 ///
 /// # Parameters
@@ -269,6 +279,22 @@ fn is_package_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::Baseline;
+    use super::has_patch_comparator;
+
+    #[test]
+    fn test_current_shared_baseline_uses_at_most_minor_requirements() {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conf/policy");
+        let current = std::fs::read_to_string(directory.join("current.toml")).expect("current policy");
+        let current: toml::Table = toml::from_str(&current).expect("baseline pointer");
+        let release = current["baseline"].as_str().expect("baseline release");
+        let source = std::fs::read_to_string(directory.join("baselines").join(format!("{release}.txt")))
+            .expect("baseline source");
+        let baseline = Baseline::parse(&source).expect("shared baseline");
+
+        for (name, requirement) in baseline.iter() {
+            assert!(!has_patch_comparator(requirement.version()), "{name} {}", requirement.text());
+        }
+    }
 
     #[test]
     fn test_exposes_direct_and_resolved_requirements_through_library_iterators() {

@@ -12,7 +12,7 @@ async-trait ^0.1
 axum ^0.8
 axum-server ^0.8
 base64 ^0.23
-bigdecimal ^0.4.9
+bigdecimal ^0.4
 bitflags ^2.10
 bytes ^1.11
 camino ^1.2
@@ -69,7 +69,6 @@ num-rational ^0.4
 num-traits ^0.2
 object_store ^0.14
 oneshot ^0.2
-ort >=2.0.0-rc.12,<2.1
 parking_lot ^0.12
 parse-display ^0.11
 percent-encoding ^2.3
@@ -117,7 +116,7 @@ testcontainers ^0.28
 testcontainers-modules ^0.15
 thiserror ^2.0
 threadpool ^1.8
-time ^0.3.41
+time ^0.3
 tokio ^1.54
 tokio-rustls ^0.26
 tokio-tungstenite ^0.30

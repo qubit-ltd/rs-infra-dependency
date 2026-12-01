@@ -8,6 +8,8 @@
 
 use camino::Utf8Path;
 use camino::Utf8PathBuf;
+use qubit_infra_dependency::Baseline;
+use qubit_infra_dependency::LoadedBaseline;
 use qubit_infra_dependency::ProjectConfig;
 use qubit_infra_dependency::evaluate;
 use qubit_infra_dependency::load_baseline;
@@ -116,4 +118,45 @@ fn test_reports_a_resolved_package_below_its_minimum() {
     let baseline = load_baseline(&config, Utf8Path::new("target/t3/cache")).expect("baseline");
     let evaluation = evaluate(&project, &config, &baseline).expect("evaluation");
     assert!(evaluation.violations.iter().any(|item| item.code == "DP401"));
+}
+
+#[test]
+fn test_rejects_patch_requirements_inherited_by_workspace_members() {
+    let temporary = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
+    std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
+    std::fs::write(project.join(".infra/tools/defaults.toml"), "build_toolchain = \"1.94.0\"\n")
+        .expect("tool defaults");
+    std::fs::create_dir_all(project.join("member/src")).expect("member source directory");
+    std::fs::write(project.join("member/src/lib.rs"), "").expect("library source");
+    std::fs::write(
+        project.join("member/Cargo.toml"),
+        r#"[package]
+name = "member"
+version = "0.1.0"
+edition = "2024"
+
+[target.'cfg(unix)'.build-dependencies]
+time.workspace = true
+"#,
+    )
+    .expect("member manifest");
+    let baseline = LoadedBaseline {
+        commit: String::new(),
+        release: String::new(),
+        baseline: Baseline::parse("time ^0.3\n").expect("baseline"),
+    };
+    let mut config = config(&project);
+    config.internal_prefixes = vec!["time".into()];
+    for (requirement, expected_violations) in [("^0.3.41", 1), (">=0.3,<0.3.55", 1), ("^0.3", 0)] {
+        std::fs::write(
+            project.join("Cargo.toml"),
+            format!("[workspace]\nmembers = [\"member\"]\nresolver = \"3\"\n[workspace.dependencies]\ntime = \"{requirement}\"\n"),
+        )
+        .expect("workspace manifest");
+
+        let evaluation = evaluate(&project, &config, &baseline).expect("evaluation");
+
+        assert_eq!(evaluation.violations.iter().filter(|item| item.code == "DP205").count(), expected_violations);
+    }
 }
