@@ -160,3 +160,48 @@ time.workspace = true
         assert_eq!(evaluation.violations.iter().filter(|item| item.code == "DP205").count(), expected_violations);
     }
 }
+
+#[test]
+fn test_compares_registered_prereleases_even_for_internal_renamed_dependencies() {
+    let temporary = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
+    std::fs::create_dir_all(project.join("src")).expect("source directory");
+    std::fs::write(project.join("src/lib.rs"), "").expect("library source");
+    std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
+    std::fs::write(project.join(".infra/tools/defaults.toml"), "build_toolchain = \"1.94.0\"\n")
+        .expect("tool defaults");
+    let mut config = config(&project);
+    config.internal_prefixes = vec!["qubit-".into()];
+    let baseline = LoadedBaseline {
+        commit: String::new(),
+        release: String::new(),
+        baseline: Baseline::parse("qubit-redis =2.0.0-rc.2\nort >=2.0.0-rc.12,<2.1\n").expect("baseline"),
+    };
+
+    for (requirement, expected_drift) in [("=2.0.0-rc.2", false), ("=2.0.0-rc.1", true)] {
+        std::fs::write(
+            project.join("Cargo.toml"),
+            format!(
+                r#"[package]
+name = "prerelease-policy-fixture"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+redis = {{ package = "qubit-redis", version = "{requirement}" }}
+ort = ">=2.0.0-rc.12, <2.1"
+"#,
+            ),
+        )
+        .expect("manifest");
+
+        let evaluation = evaluate(&project, &config, &baseline).expect("evaluation");
+
+        assert_eq!(evaluation.violations.is_empty(), !expected_drift);
+        if expected_drift {
+            assert!(evaluation.violations.iter().any(|violation| {
+                violation.code == "DP202" && violation.crate_name == "qubit-redis"
+            }));
+        }
+    }
+}

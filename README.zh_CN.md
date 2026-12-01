@@ -34,7 +34,7 @@ cargo install --path .
   --release v2026.09.13
 ```
 
-每个 `--root` 可以是 Rust 项目，也可以是其父目录；脚本会递归扫描子目录中的 Cargo 清单，跳过隐藏目录、`target` 和 `tests/fixtures`。脚本自动排除 `path`、`workspace` 依赖；已发布但仍属内部生态的 crate 通过调用方传入的 `--internal-prefix` 识别。简单稳定版本要求发生冲突时，脚本自动选择最高声明版本，包括跨 major 版本比较（例如 `^2` 和 `^3.0` 选 `^3.0`，`^0.9` 和 `^1.1.6` 选 `^1.1`）；其他冲突才询问。普通稳定版本统一写成 `^major.minor`；只有 major 的声明会查询该主版本已发布的最高 minor。预发布版本（如 `=2.0.0-rc.12`）写成 `>=2.0.0-rc.12,<2.1`。
+每个 `--root` 可以是 Rust 项目，也可以是其父目录；脚本会递归扫描子目录中的 Cargo 清单，跳过隐藏目录、`target` 和 `tests/fixtures`。脚本自动排除 `path`、`workspace` 依赖；已发布但仍属内部生态的 crate 通过调用方传入的 `--internal-prefix` 识别。简单稳定版本要求发生冲突时，脚本自动选择最高声明版本，包括跨 major 版本比较（例如 `^2` 和 `^3.0` 选 `^3.0`，`^0.9` 和 `^1.1.6` 选 `^1.1`）；其他冲突才询问。普通稳定版本统一写成 `^major.minor`；只有 major 的声明会查询该主版本已发布的最高 minor。如果同一 major 和 minor 没有正式发布版，保留原有的预发布声明（如 `=2.0.0-rc.2`）。显式范围（如 `>=2.0.0-rc.12,<2.1`）也会保留。
 
 递归检查也会发现独立的嵌套 Cargo 清单。若某些归档清单只是历史证据、并非当前要检查的包，可在父包的 metadata 中声明它们的相对目录：
 
@@ -98,7 +98,7 @@ rs-infra-dependency --project . --recursive sync --dry-run
 rs-infra-dependency --project . --recursive sync
 ```
 
-若外部直接依赖未登记到基线，`check` 返回 `DP203`；若版本要求不同，则返回 `DP202`。`sync` 可以同步标准 `[dependencies]`、`[dev-dependencies]` 与 `[build-dependencies]`，并保留 inline table 中的 feature；它不会改动 path/workspace 依赖。
+若外部直接依赖未登记到基线，`check` 返回 `DP203`。所有已登记的依赖都必须匹配基线要求，包括内部依赖和使用别名的依赖（不匹配时返回 `DP202`）。只有与基线一致的预发布声明或显式范围可以使用 patch 位（否则返回 `DP205`）。`sync` 可以同步标准 `[dependencies]`、`[dev-dependencies]` 与 `[build-dependencies]`，并保留 inline table 中的 feature；它不会改动 path/workspace 依赖。
 
 当 TOML 基线包含 `[resolved]` 规则时，`check` 会使用
 `cargo metadata --locked` 检查完整解析图。检查器不会修改已提交的

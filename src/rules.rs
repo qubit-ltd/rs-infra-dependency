@@ -14,6 +14,7 @@ use crate::Baseline;
 use crate::LoadedBaseline;
 use crate::PolicyError;
 use crate::ProjectConfig;
+use crate::baseline::allows_direct_requirement;
 use crate::baseline::has_patch_comparator;
 use crate::cargo::load_locked_metadata;
 use crate::cargo::load_metadata;
@@ -25,11 +26,10 @@ mod evaluation;
 
 pub use evaluation::Evaluation;
 
-/// Evaluates external direct dependencies against the selected baseline.
+/// Evaluates workspace packages against the selected dependency baseline.
 ///
-/// Internal, path, and workspace dependencies are excluded according to
-/// `config`. The returned package list is the Cargo metadata projection used by
-/// reports, while violations describe only direct external declarations.
+/// Registered requirements apply to every matching dependency. Unregistered
+/// first-party dependencies may use their own minor version requirements.
 ///
 /// # Errors
 ///
@@ -50,25 +50,10 @@ pub fn evaluate(
     config: &ProjectConfig,
     baseline: &LoadedBaseline,
 ) -> Result<Evaluation, PolicyError> {
-    let (metadata, root) = load_metadata(project)?;
+    let (metadata, _) = load_metadata(project)?;
     let mut violations = Vec::new();
     for package in &metadata.packages {
-        for dependency in &package.dependencies {
-            if has_patch_comparator(&dependency.req) {
-                violations.push(Violation {
-                    code: "DP205",
-                    crate_name: dependency.name.clone(),
-                    message: format!(
-                        "{} declares {}; dependency requirements may specify at most a minor version",
-                        package.manifest_path, dependency.req
-                    ),
-                    exception_id: None,
-                });
-            }
-        }
-    }
-    if let Some(root) = root {
-        check_direct_dependencies(&root, config, &baseline.baseline, &mut violations);
+        check_direct_dependencies(package, config, &baseline.baseline, &mut violations);
     }
     let metadata = if baseline.baseline.has_resolved_rules() {
         load_locked_metadata(project)?
@@ -138,10 +123,26 @@ fn check_direct_dependencies(
     violations: &mut Vec<Violation>,
 ) {
     for dependency in &root.dependencies {
-        if config.is_internal_dependency(dependency) {
-            continue;
+        let expected = baseline.requirement(&dependency.name);
+        if has_patch_comparator(&dependency.req)
+            && !expected.is_some_and(|rule| {
+                rule.version() == &dependency.req && allows_direct_requirement(rule.version())
+            })
+        {
+            violations.push(Violation {
+                code: "DP205",
+                crate_name: dependency.name.clone(),
+                message: format!(
+                    "{} declares {}; use minor precision or the requirement registered in the baseline",
+                    root.manifest_path, dependency.req
+                ),
+                exception_id: None,
+            });
         }
-        let Some(expected) = baseline.requirement(&dependency.name) else {
+        let Some(expected) = expected else {
+            if config.is_internal_dependency(dependency) {
+                continue;
+            }
             violations.push(Violation {
                 code: "DP203",
                 crate_name: dependency.name.clone(),

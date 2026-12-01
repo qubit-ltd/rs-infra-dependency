@@ -17,7 +17,9 @@ edition = "2024"
 [dependencies]
 num-bigint = "^0.4.6"
 clap = "2"
-ort = "=2.0.0-rc.12"
+ort = ">=2.0.0-rc.12,<2.1"
+redis = { package = "qubit-redis", version = "=2.0.0-rc.2" }
+semver = "=1.0.0-rc.1"
 syn = "^2.0.1"
 quote = "=1.0.40"
 EOF
@@ -31,8 +33,15 @@ real_cargo=$(command -v cargo)
 cat >"${test_dir}/bin/cargo" <<EOF
 #!/usr/bin/env bash
 if [[ "\$1" == info ]]; then
-    [[ "\$2" == 'clap@2' ]] || exit 1
-    printf 'clap\\nversion: 2.10.7 (latest 4.0.0)\\n'
+    case "\$2" in
+        clap@2) printf 'clap\\nversion: 2.10.7 (latest 4.0.0)\\n' ;;
+        semver@1.0) printf 'semver\\nversion: 1.0.28 (latest 1.0.28)\\n' ;;
+        qubit-redis@2.0)
+            printf 'error: could not find \x60qubit-redis@2.0\x60 in registry\\n' >&2
+            exit 101
+            ;;
+        *) exit 1 ;;
+    esac
 else
     exec "$real_cargo" "\$@"
 fi
@@ -64,6 +73,8 @@ PATH="${test_dir}/bin:$PATH" "${repo_dir}/scripts/create-baseline.sh" \
 rg -x 'num-bigint \^0\.4' "$output"
 rg -x 'clap \^2\.10' "$output"
 rg -x 'ort >=2\.0\.0-rc\.12,<2\.1' "$output"
+rg -x 'qubit-redis =2\.0\.0-rc\.2' "$output"
+rg -x 'semver \^1\.0' "$output"
 rg -x 'syn \^2\.0' "$output"
 rg -x 'serde_json \^1\.0' "$output"
 rg -x 'quote \^1\.0' "$output"

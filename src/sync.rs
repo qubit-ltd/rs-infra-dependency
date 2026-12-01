@@ -18,7 +18,7 @@ use toml_edit::value;
 use crate::Baseline;
 use crate::PolicyError;
 use crate::Violation;
-use crate::baseline::has_patch_comparator;
+use crate::baseline::allows_direct_requirement;
 
 #[path = "file_edit.rs"]
 mod file_edit;
@@ -95,13 +95,18 @@ pub fn plan_sync(project: &Utf8Path, baseline: &Baseline) -> Result<SyncPlan, Po
 /// * `baseline` - Requirements used to plan version replacements.
 fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLike, baseline: &Baseline) {
     for (name, item) in table.iter() {
-        let Some(requirement) = baseline.requirement(name) else {
+        let package = item
+            .as_table_like()
+            .and_then(|dependency| dependency.get("package"))
+            .and_then(Item::as_str)
+            .unwrap_or(name);
+        let Some(requirement) = baseline.requirement(package) else {
             continue;
         };
         if let Item::Value(Value::String(old)) = item {
             let old = old.value().to_owned();
             if old != requirement.text() {
-                add_edit(plan, manifest_path, name, old, requirement.text());
+                add_edit(plan, manifest_path, name, package, old, requirement.text());
             }
         } else if let Some(inline) = item.as_inline_table() {
             if inline.get("path").is_some() || inline.get("workspace").is_some() {
@@ -109,7 +114,7 @@ fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLi
             }
             match inline.get("version").and_then(Value::as_str) {
                 Some(old) if old != requirement.text() => {
-                    add_edit(plan, manifest_path, name, old.into(), requirement.text())
+                    add_edit(plan, manifest_path, name, package, old.into(), requirement.text())
                 }
                 Some(_) => {}
                 None => plan.blocked.push(Violation {
@@ -125,7 +130,7 @@ fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLi
             }
             match table.get("version").and_then(Item::as_str) {
                 Some(old) if old != requirement.text() => {
-                    add_edit(plan, manifest_path, name, old.into(), requirement.text())
+                    add_edit(plan, manifest_path, name, package, old.into(), requirement.text())
                 }
                 Some(_) => {}
                 None => plan.blocked.push(Violation {
@@ -146,9 +151,10 @@ fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLi
 /// * `plan` - Plan receiving the manifest edit and lock update.
 /// * `path` - Manifest path containing the declaration.
 /// * `name` - Dependency name to update.
+/// * `package` - Actual Cargo package name when the declaration is renamed.
 /// * `old` - Existing requirement text.
 /// * `new` - Baseline requirement text.
-fn add_edit(plan: &mut SyncPlan, path: &Utf8Path, name: &str, old: String, new: &str) {
+fn add_edit(plan: &mut SyncPlan, path: &Utf8Path, name: &str, package: &str, old: String, new: &str) {
     plan.manifest_edits.push(FileEdit {
         path: path.to_string(),
         dependency: name.into(),
@@ -156,7 +162,7 @@ fn add_edit(plan: &mut SyncPlan, path: &Utf8Path, name: &str, old: String, new: 
         new: new.into(),
     });
     plan.lock_updates.push(LockUpdate {
-        package: name.into(),
+        package: package.into(),
         version: new.into(),
     });
 }
@@ -193,7 +199,7 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
                     edit.new, edit.dependency
                 ),
             })?;
-        if has_patch_comparator(&requirement) {
+        if !allows_direct_requirement(&requirement) {
             return Err(PolicyError::Sync {
                 message: format!(
                     "cannot write {} {}: dependency requirements may specify at most a minor version",
@@ -358,6 +364,26 @@ mod tests {
         let updated = std::fs::read_to_string(manifest).expect("updated manifest");
         assert!(updated.contains("version = \"^2.0\""));
         assert!(updated.contains("optional = true"));
+    }
+
+    #[test]
+    fn test_synchronizes_registered_prereleases_under_an_alias() {
+        let temporary = tempfile::tempdir().expect("temporary project");
+        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
+        let manifest = project.join("Cargo.toml");
+        std::fs::write(
+            &manifest,
+            "[dependencies]\nredis = { package = \"qubit-redis\", version = \"=2.0.0-rc.1\" }\n",
+        )
+        .expect("manifest");
+        let baseline = Baseline::parse("qubit-redis =2.0.0-rc.2\n").expect("baseline");
+        let plan = plan_sync(&project, &baseline).expect("sync plan");
+
+        apply_sync(&plan).expect("apply sync");
+
+        let updated = std::fs::read_to_string(manifest).expect("updated manifest");
+        assert!(updated.contains("version = \"=2.0.0-rc.2\""));
+        assert_eq!(plan.lock_updates[0].package, "qubit-redis");
     }
 
     #[test]

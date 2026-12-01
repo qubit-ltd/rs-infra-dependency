@@ -117,12 +117,25 @@ EOF
 }
 
 normalize_requirement() {
-    local crate="$1" requirement="$2" major info
-    if [[ "$requirement" =~ ^[=^]?([0-9]+)\.([0-9]+)\.([0-9]+)-([0-9A-Za-z.-]+)$ ]]; then
-        printf '>=%s.%s.%s-%s,<%s.%s\n' \
-            "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" \
-            "${BASH_REMATCH[1]}" "$((10#${BASH_REMATCH[2]} + 1))"
-    elif [[ "$requirement" =~ ^[=^]?([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]]; then
+    local crate="$1" requirement="$2" major minor info
+    if [[ "$requirement" =~ ^[=^]?([0-9]+)\.([0-9]+)\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
+        major="${BASH_REMATCH[1]}"
+        minor="${BASH_REMATCH[2]}"
+        if info=$(cargo info "${crate}@${major}.${minor}" --quiet 2>&1); then
+            if [[ "$info" =~ (^|$'\n')version:[[:space:]]([0-9]+)\.([0-9]+)\.[0-9]+([[:space:]]|$) ]] \
+                && [[ "${BASH_REMATCH[2]}" == "$major" && "${BASH_REMATCH[3]}" == "$minor" ]]; then
+                printf '^%s.%s\n' "$major" "$minor"
+                return
+            fi
+            printf 'Could not verify a stable version of %s in %s.%s.\n' "$crate" "$major" "$minor" >&2
+            return 1
+        fi
+        if [[ "$info" != *"could not find \`${crate}@${major}.${minor}\` in registry"* ]]; then
+            printf 'Could not query %s@%s.%s: %s\n' "$crate" "$major" "$minor" "$info" >&2
+            return 1
+        fi
+        printf '%s\n' "$requirement"
+    elif [[ "$requirement" =~ ^[=^~]?([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]]; then
         printf '^%s.%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
     elif [[ "$requirement" =~ ^\^?([0-9]+)$ ]]; then
         major="${BASH_REMATCH[1]}"
@@ -215,6 +228,7 @@ while IFS= read -r name; do
             done
         fi
         selected=$(normalize_requirement "$name" "$selected")
+        selected=${selected// /}
         printf '%s\t%s\n' "$name" "$selected" >>"$rules"
 done < <(jq -r '.direct_requirements | keys[]' "$inventory")
 
@@ -231,9 +245,6 @@ else
     {
         printf '# package requirement\n'
         while IFS=$'\t' read -r name selected; do
-            # The text format stores each requirement as one token. Cargo
-            # accepts comparator lists without spaces after commas.
-            selected=${selected//, /,}
             selected=${selected#\"}
             selected=${selected%\"}
             printf '%s %s\n' "$name" "$selected"

@@ -187,6 +187,22 @@ pub(crate) fn has_patch_comparator(requirement: &VersionReq) -> bool {
         .any(|comparator| comparator.patch.is_some())
 }
 
+/// Returns whether a requirement can be used as a direct baseline rule.
+///
+/// * `requirement` - Parsed Cargo requirement to validate.
+///
+/// A prerelease or explicit version range can require a patch component.
+pub(crate) fn allows_direct_requirement(requirement: &VersionReq) -> bool {
+    !has_patch_comparator(requirement)
+        || requirement.comparators.iter().any(|comparator| {
+            !comparator.pre.is_empty()
+                || matches!(
+                    comparator.op,
+                    semver::Op::Greater | semver::Op::GreaterEq | semver::Op::Less | semver::Op::LessEq
+                )
+        })
+}
+
 /// Parses and validates direct requirements or resolved-package minimums.
 ///
 /// # Parameters
@@ -279,10 +295,10 @@ fn is_package_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::Baseline;
-    use super::has_patch_comparator;
+    use super::allows_direct_requirement;
 
     #[test]
-    fn test_current_shared_baseline_uses_at_most_minor_requirements() {
+    fn test_current_shared_baseline_uses_supported_direct_requirements() {
         let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conf/policy");
         let current = std::fs::read_to_string(directory.join("current.toml")).expect("current policy");
         let current: toml::Table = toml::from_str(&current).expect("baseline pointer");
@@ -292,7 +308,7 @@ mod tests {
         let baseline = Baseline::parse(&source).expect("shared baseline");
 
         for (name, requirement) in baseline.iter() {
-            assert!(!has_patch_comparator(requirement.version()), "{name} {}", requirement.text());
+            assert!(allows_direct_requirement(requirement.version()), "{name} {}", requirement.text());
         }
     }
 

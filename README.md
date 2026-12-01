@@ -50,7 +50,9 @@ automatically, including across major versions (`^2` and `^3.0` become `^3.0`,
 and `^0.9` and `^1.1.6` become `^1.1`). Other conflicts require a choice.
 Simple stable requirements are written as `^major.minor`; a major-only
 requirement uses the highest published minor in that major line. A prerelease
-such as `=2.0.0-rc.12` becomes `>=2.0.0-rc.12,<2.1`.
+such as `=2.0.0-rc.2` keeps its declared requirement when the same major and
+minor have no stable release. Explicit ranges such as `>=2.0.0-rc.12,<2.1`
+are retained.
 
 Recursive checks also discover standalone nested Cargo manifests. For archived
 manifests that are evidence rather than active packages, declare their relative
@@ -127,8 +129,11 @@ rs-infra-dependency --project . --recursive sync --dry-run
 rs-infra-dependency --project . --recursive sync
 ```
 
-`check` rejects an external direct dependency missing from the baseline (`DP203`)
-or declaring a different requirement (`DP202`). `sync` updates standard
+`check` rejects an external direct dependency missing from the baseline (`DP203`).
+Every dependency registered in the baseline must match its requirement, including
+first-party and renamed dependencies (`DP202`). Patch precision is permitted
+only for matching prereleases or explicit ranges in the baseline (`DP205`).
+`sync` updates standard
 `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` entries while
 preserving inline-table features; it does not change path/workspace dependencies.
 
