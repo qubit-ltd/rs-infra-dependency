@@ -20,8 +20,14 @@ clap = "2"
 ort = ">=2.0.0-rc.12,<2.1"
 redis = { package = "qubit-redis", version = "=2.0.0-rc.2" }
 semver = "=1.0.0-rc.1"
+qubit-ignored = "0.1"
+missing-local = { path = "missing-local", version = "0.1" }
+
 syn = "^2.0.1"
 quote = "=1.0.40"
+
+[package.metadata.rs-infra-dependency]
+exclude-projects = ["vendor"]
 EOF
 printf '' >"${fixture}/src.rs"
 cat >>"${fixture}/Cargo.toml" <<'EOF'
@@ -48,7 +54,8 @@ fi
 EOF
 chmod +x "${test_dir}/bin/cargo"
 
-mkdir -p "${fixture}/fuzz"
+mkdir -p "${fixture}/fuzz" "${fixture}/vendor/invalid"
+printf 'deliberately invalid manifest\n' >"${fixture}/vendor/invalid/Cargo.toml"
 cat >"${fixture}/fuzz/Cargo.toml" <<'EOF'
 [package]
 name = "baseline-nested-fuzz"
@@ -68,7 +75,9 @@ printf '' >"${fixture}/fuzz/src.rs"
 PATH="${test_dir}/bin:$PATH" "${repo_dir}/scripts/create-baseline.sh" \
   --root "$fixture" \
   --release vtest \
-  --output "$output"
+  --internal-prefix qubit- \
+  --include qubit-redis \
+  --output "$output" 2>"${test_dir}/baseline.stderr"
 
 rg -x 'num-bigint \^0\.4' "$output"
 rg -x 'clap \^2\.10' "$output"
@@ -78,6 +87,11 @@ rg -x 'semver \^1\.0' "$output"
 rg -x 'syn \^2\.0' "$output"
 rg -x 'serde_json \^1\.0' "$output"
 rg -x 'quote \^1\.0' "$output"
+if rg 'qubit-ignored|missing-local' "$output" ||
+   rg 'dependency resolution failed|vendor/invalid' "${test_dir}/baseline.stderr"; then
+    printf 'Baseline included an excluded dependency or resolved an unnecessary graph.\n' >&2
+    exit 1
+fi
 if rg -F '[profiles.' "$output"; then
     printf 'Baseline must not contain a profile table.\n' >&2
     exit 1

@@ -134,6 +134,27 @@ pub struct Inventory {
 ///
 /// Returns the collected inventory and conflicts across all supplied roots.
 pub fn scan_projects(projects: &[Utf8PathBuf]) -> Result<Inventory, PolicyError> {
+    scan(projects, true)
+}
+
+/// Collects direct dependency declarations without resolving dependency graphs.
+///
+/// # Parameters
+///
+/// * `projects` - Cargo project roots to scan.
+///
+/// # Returns
+///
+/// Returns the direct inventory and conflicts across all supplied roots.
+///
+/// # Errors
+///
+/// Returns a Cargo error when a project manifest cannot be read by Cargo.
+pub(crate) fn scan_direct_dependencies(projects: &[Utf8PathBuf]) -> Result<Inventory, PolicyError> {
+    scan(projects, false)
+}
+
+fn scan(projects: &[Utf8PathBuf], resolve: bool) -> Result<Inventory, PolicyError> {
     let mut scanned = Vec::with_capacity(projects.len());
     let mut warnings = Vec::new();
     for project in projects {
@@ -185,17 +206,21 @@ pub fn scan_projects(projects: &[Utf8PathBuf]) -> Result<Inventory, PolicyError>
                 })
             })
             .collect();
-        let mut resolved_command = MetadataCommand::new();
-        resolved_command.manifest_path(manifest.as_std_path());
-        if let Some(toolchain) = toolchain {
-            resolved_command.env("RUSTUP_TOOLCHAIN", toolchain);
-        }
-        let resolved = match resolved_command.exec() {
-            Ok(metadata) => crate::cargo::resolved_packages(&metadata),
-            Err(error) => {
-                warnings.push(format!("{project}: dependency resolution failed: {error}"));
-                Vec::new()
+        let resolved = if resolve {
+            let mut command = MetadataCommand::new();
+            command.manifest_path(manifest.as_std_path());
+            if let Some(toolchain) = toolchain {
+                command.env("RUSTUP_TOOLCHAIN", toolchain);
             }
+            match command.exec() {
+                Ok(metadata) => crate::cargo::resolved_packages(&metadata),
+                Err(error) => {
+                    warnings.push(format!("{project}: dependency resolution failed: {error}"));
+                    Vec::new()
+                }
+            }
+        } else {
+            Vec::new()
         };
         scanned.push(InventoryProject {
             project: project.clone(),

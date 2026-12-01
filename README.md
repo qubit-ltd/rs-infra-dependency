@@ -43,8 +43,11 @@ Run the interactive generator in this repository:
 
 Each `--root` is either a Rust project or a parent containing Rust projects.
 The generator scans nested Cargo manifests recursively, skipping hidden directories,
-`target`, and `tests/fixtures`. It ignores `path` and `workspace` dependencies, and
-uses caller-supplied prefixes for published first-party crates. For conflicts
+`target`, `tests/fixtures`, and the paths in `exclude-projects`. It reads direct
+declarations without resolving the dependency graph. It ignores `path` and
+`workspace` dependencies and uses caller-supplied prefixes for published
+first-party crates. Use `--include qubit-redis` to keep an exact package name
+when excluding its prefix. For conflicts
 between simple stable requirements, it selects the highest declared version
 automatically, including across major versions (`^2` and `^3.0` become `^3.0`,
 and `^0.9` and `^1.1.6` become `^1.1`). Other conflicts require a choice.

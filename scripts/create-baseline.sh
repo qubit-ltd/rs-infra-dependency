@@ -7,6 +7,7 @@ release="v$(date +%Y.%m.%d)"
 output=""
 roots=()
 internal_prefixes=()
+included_packages=()
 
 usage() {
     cat <<'EOF'
@@ -16,6 +17,7 @@ Options:
   --release <version>   Baseline release, defaults to the current date as vYYYY.MM.DD
   --output <file>       Output baseline file (.toml generates format=3)
   --internal-prefix <prefix>  Internal crate namespace prefix (repeatable; no registry crates excluded by default)
+  --include <package>  Include an exact crate name even if its prefix is excluded (repeatable)
   Enter c to set a custom Cargo requirement when versions conflict
   --help                Show this help
 
@@ -28,6 +30,7 @@ while (($# > 0)); do
         --root) (($# >= 2)) || { usage >&2; exit 2; }; roots+=("$2"); shift 2 ;;
         --release) (($# >= 2)) || { usage >&2; exit 2; }; release="$2"; shift 2 ;;
         --output) (($# >= 2)) || { usage >&2; exit 2; }; output="$2"; shift 2 ;;
+        --include) (($# >= 2)) || { usage >&2; exit 2; }; included_packages+=("$2"); shift 2 ;;
         --internal-prefix) (($# >= 2)) || { usage >&2; exit 2; }; internal_prefixes+=("$2"); shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) printf 'Unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
@@ -47,7 +50,7 @@ command -v jq >/dev/null || { printf 'jq is required to interactively select dep
 
 expanded=()
 for root_index in "${!roots[@]}"; do
-    root=${roots[$root_index]}
+    root=$(cd -- "${roots[$root_index]}" && pwd -P)
     printf '[1/5] Scanning project directory (%d/%d): %s\n' "$((root_index + 1))" "${#roots[@]}" "$root" >&2
     mapfile -d '' -t manifests < <(
         find "$root" -mindepth 1 -type d \( -name '.*' -o -name target -o -path '*/tests/fixtures' \) -prune -o \
@@ -58,29 +61,7 @@ for root_index in "${!roots[@]}"; do
         expanded+=("${manifest%/Cargo.toml}")
     done
 done
-roots=("${expanded[@]}")
-
-valid_roots=()
-skipped_projects=()
-for root_index in "${!roots[@]}"; do
-    root=${roots[$root_index]}
-    printf '[2/5] Checking Cargo manifests (%d/%d): %s\n' "$((root_index + 1))" "${#roots[@]}" "$root" >&2
-    if metadata_error=$(cargo metadata --manifest-path "${root}/Cargo.toml" --format-version 1 --no-deps 2>&1); then
-        valid_roots+=("$root")
-    else
-        metadata_error=${metadata_error//$'\n'/ }
-        skipped_projects+=("$root: $metadata_error")
-    fi
-done
-roots=("${valid_roots[@]}")
-((${#roots[@]} > 0)) || {
-    printf 'No Rust projects to scan.\n' >&2
-    if ((${#skipped_projects[@]} > 0)); then
-        printf 'Warnings encountered during scanning:\n' >&2
-        printf '  %s\n' "${skipped_projects[@]}" >&2
-    fi
-    exit 2
-}
+mapfile -d '' -t roots < <(printf '%s\0' "${expanded[@]}" | sort -zu)
 
 inventory=$(mktemp)
 rules=$(mktemp)
@@ -94,6 +75,53 @@ cleanup() {
     [[ -z "$manifest_tmp" ]] || rm -f -- "$manifest_tmp"
 }
 trap cleanup EXIT
+
+valid_roots=()
+skipped_projects=()
+excluded_directories=()
+for root_index in "${!roots[@]}"; do
+    root=${roots[$root_index]}
+    omitted=false
+    for excluded in "${excluded_directories[@]}"; do
+        if [[ "$root" == "$excluded" || "$root" == "$excluded/"* ]]; then
+            omitted=true
+            break
+        fi
+    done
+    [[ "$omitted" == false ]] || continue
+    printf '[2/5] Checking Cargo manifests (%d/%d): %s\n' "$((root_index + 1))" "${#roots[@]}" "$root" >&2
+    if metadata=$(cargo metadata --manifest-path "${root}/Cargo.toml" --format-version 1 --no-deps 2>"$validation_root/metadata.stderr"); then
+        valid_roots+=("$root")
+        exclusions=$(jq -r --arg manifest "$root/Cargo.toml" '
+            .packages[] | select(.manifest_path == $manifest)
+            | .metadata["rs-infra-dependency"]["exclude-projects"] // []
+            | .[]
+        ' <<<"$metadata")
+        while IFS= read -r excluded; do
+            [[ -n "$excluded" ]] || continue
+            if [[ "$excluded" == /* || "$excluded" == . || "/$excluded/" == *"/../"* ]]; then
+                printf 'Invalid exclude-projects path in %s/Cargo.toml: %s\n' "$root" "$excluded" >&2
+                exit 2
+            fi
+            if [[ -d "$root/$excluded" ]]; then
+                excluded_directories+=("$(cd -- "$root/$excluded" && pwd -P)")
+            fi
+        done <<<"$exclusions"
+    else
+        metadata_error=$(<"$validation_root/metadata.stderr")
+        metadata_error=${metadata_error//$'\n'/ }
+        skipped_projects+=("$root: $metadata_error")
+    fi
+done
+roots=("${valid_roots[@]}")
+((${#roots[@]} > 0)) || {
+    printf 'No Rust projects to scan.\n' >&2
+    if ((${#skipped_projects[@]} > 0)); then
+        printf 'Warnings encountered during scanning:\n' >&2
+        printf '  %s\n' "${skipped_projects[@]}" >&2
+    fi
+    exit 2
+}
 
 valid_requirement() {
     local crate="$1" requirement="$2"
@@ -155,7 +183,7 @@ normalize_requirement() {
     fi
 }
 
-args=(run --quiet --bin rs-infra-dependency -- inventory)
+args=(run --quiet --bin rs-infra-dependency -- inventory --direct-only)
 for root in "${roots[@]}"; do args+=(--root "$root"); done
 args+=(--format json --output "$inventory")
 printf '[3/5] Collecting dependency inventories from %d Cargo projects; the first Cargo build may take some time.\n' "${#roots[@]}" >&2
@@ -168,6 +196,9 @@ while IFS= read -r name; do
         internal=0
         for prefix in "${internal_prefixes[@]}"; do
             if [[ "$name" == "${prefix}"* ]]; then internal=1; break; fi
+        done
+        for included in "${included_packages[@]}"; do
+            if [[ "$name" == "$included" ]]; then internal=0; break; fi
         done
         ((internal)) && continue
         mapfile -t choices < <(jq -r --arg n "$name" '.direct_requirements[$n][]' "$inventory")
