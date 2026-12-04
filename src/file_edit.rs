@@ -17,6 +17,7 @@
 ///
 /// let edit = FileEdit {
 ///     path: "Cargo.toml".into(),
+///     table_path: vec!["dependencies".into()],
 ///     dependency: "serde".into(),
 ///     old: "1.0".into(),
 ///     new: "1.0".into(),
@@ -27,6 +28,8 @@
 pub struct FileEdit {
     /// Manifest path containing the dependency declaration.
     pub path: String,
+    /// TOML keys locating the exact dependency table.
+    pub table_path: Vec<String>,
     /// Dependency name whose requirement will be replaced.
     pub dependency: String,
     /// Existing Cargo version requirement.

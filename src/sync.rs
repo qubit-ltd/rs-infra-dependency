@@ -8,6 +8,9 @@
 
 //! Direct dependency-version synchronization planning and application.
 
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+
 use camino::Utf8Path;
 use toml_edit::DocumentMut;
 use toml_edit::Item;
@@ -34,9 +37,10 @@ pub use sync_plan::SyncPlan;
 /// Plans safe direct-dependency version replacements in standard dependency
 /// tables.
 ///
-/// The plan covers registry-style string and inline-table declarations while
-/// leaving path and workspace dependencies unchanged. Inline declarations that
-/// cannot be safely rewritten are recorded in `SyncPlan::blocked`.
+/// The plan covers crates.io declarations in standard, workspace and target
+/// dependency tables. Inherited dependencies and alternate sources are left
+/// untouched. Declarations without a usable version are recorded in
+/// `SyncPlan::blocked`.
 ///
 /// # Errors
 ///
@@ -63,85 +67,101 @@ pub fn plan_sync(project: &Utf8Path, baseline: &Baseline) -> Result<SyncPlan, Po
         lock_updates: Vec::new(),
         blocked: Vec::new(),
     };
-    for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-        let Some(table) = document.get(table_name).and_then(Item::as_table_like) else {
-            continue;
-        };
-        plan_table(&mut plan, &manifest_path, table, baseline);
+    for table_name in DEPENDENCY_TABLES {
+        if let Some(table) = document.get(table_name).and_then(Item::as_table_like) {
+            plan_table(&mut plan, &manifest_path, &[table_name], table, baseline);
+        }
+    }
+    if let Some(table) = document
+        .get("workspace")
+        .and_then(Item::as_table_like)
+        .and_then(|workspace| workspace.get("dependencies"))
+        .and_then(Item::as_table_like)
+    {
+        plan_table(
+            &mut plan,
+            &manifest_path,
+            &["workspace", "dependencies"],
+            table,
+            baseline,
+        );
     }
     if let Some(targets) = document.get("target").and_then(Item::as_table_like) {
-        for (_, target) in targets.iter() {
+        for (target_name, target) in targets.iter() {
             let Some(target) = target.as_table_like() else {
                 continue;
             };
-            for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-                let Some(table) = target.get(table_name).and_then(Item::as_table_like) else {
-                    continue;
-                };
-                plan_table(&mut plan, &manifest_path, table, baseline);
+            for table_name in DEPENDENCY_TABLES {
+                if let Some(table) = target.get(table_name).and_then(Item::as_table_like) {
+                    plan_table(
+                        &mut plan,
+                        &manifest_path,
+                        &["target", target_name, table_name],
+                        table,
+                        baseline,
+                    );
+                }
             }
         }
     }
     Ok(plan)
 }
 
-/// Plans version replacements for one Cargo dependency table.
-///
-/// # Parameters
-///
-/// * `plan` - Accumulates safe replacements and blocked declarations.
-/// * `manifest_path` - Manifest containing the dependency table.
-/// * `table` - Dependency declarations to inspect.
-/// * `baseline` - Requirements used to plan version replacements.
-fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLike, baseline: &Baseline) {
+const DEPENDENCY_TABLES: [&str; 5] = [
+    "dependencies",
+    "dev-dependencies",
+    "build-dependencies",
+    "dev_dependencies",
+    "build_dependencies",
+];
+
+fn plan_table(
+    plan: &mut SyncPlan,
+    manifest_path: &Utf8Path,
+    table_path: &[&str],
+    table: &dyn TableLike,
+    baseline: &Baseline,
+) {
     for (name, item) in table.iter() {
-        let package = item
-            .as_table_like()
-            .and_then(|dependency| dependency.get("package"))
+        let declaration = item.as_table_like();
+        let package = declaration
+            .and_then(|table| table.get("package"))
             .and_then(Item::as_str)
             .unwrap_or(name);
         let Some(requirement) = baseline.requirement(package) else {
             continue;
         };
-        if let Item::Value(Value::String(old)) = item {
-            let old = old.value().to_owned();
-            if old != requirement.text() {
-                add_edit(plan, manifest_path, name, package, old, requirement.text());
+        if declaration.is_some_and(is_other_source) {
+            continue;
+        }
+        let current = item.as_str().or_else(|| {
+            declaration
+                .and_then(|table| table.get("version"))
+                .and_then(Item::as_str)
+        });
+        match current {
+            Some(old) if old != requirement.text() => {
+                add_edit(plan, manifest_path, table_path, name, package, old, requirement.text());
             }
-        } else if let Some(inline) = item.as_inline_table() {
-            if inline.get("path").is_some() || inline.get("workspace").is_some() {
-                continue;
-            }
-            match inline.get("version").and_then(Value::as_str) {
-                Some(old) if old != requirement.text() => {
-                    add_edit(plan, manifest_path, name, package, old.into(), requirement.text())
-                }
-                Some(_) => {}
-                None => plan.blocked.push(Violation {
-                    code: "DP301",
-                    crate_name: name.into(),
-                    message: "external dependency has no version field".into(),
-                    exception_id: None,
-                }),
-            }
-        } else if let Some(table) = item.as_table() {
-            if table.get("path").is_some() || table.get("workspace").is_some() {
-                continue;
-            }
-            match table.get("version").and_then(Item::as_str) {
-                Some(old) if old != requirement.text() => {
-                    add_edit(plan, manifest_path, name, package, old.into(), requirement.text())
-                }
-                Some(_) => {}
-                None => plan.blocked.push(Violation {
-                    code: "DP301",
-                    crate_name: name.into(),
-                    message: "external dependency has no version field".into(),
-                    exception_id: None,
-                }),
-            }
+            None if declaration.is_some() => plan.blocked.push(Violation {
+                code: "DP301",
+                crate_name: name.into(),
+                message: "external dependency has no version field".into(),
+                exception_id: None,
+            }),
+            _ => {}
         }
     }
+}
+
+fn is_other_source(table: &dyn TableLike) -> bool {
+    ["path", "workspace", "git", "registry-index"]
+        .iter()
+        .any(|key| table.get(key).is_some())
+        || table
+            .get("registry")
+            .and_then(Item::as_str)
+            .is_some_and(|registry| registry != "crates-io")
 }
 
 /// Adds one manifest replacement and its corresponding compatibility update.
@@ -150,15 +170,25 @@ fn plan_table(plan: &mut SyncPlan, manifest_path: &Utf8Path, table: &dyn TableLi
 ///
 /// * `plan` - Plan receiving the manifest edit and lock update.
 /// * `path` - Manifest path containing the declaration.
+/// * `table_path` - TOML keys locating the dependency table.
 /// * `name` - Dependency name to update.
 /// * `package` - Actual Cargo package name when the declaration is renamed.
 /// * `old` - Existing requirement text.
 /// * `new` - Baseline requirement text.
-fn add_edit(plan: &mut SyncPlan, path: &Utf8Path, name: &str, package: &str, old: String, new: &str) {
+fn add_edit(
+    plan: &mut SyncPlan,
+    path: &Utf8Path,
+    table_path: &[&str],
+    name: &str,
+    package: &str,
+    old: &str,
+    new: &str,
+) {
     plan.manifest_edits.push(FileEdit {
         path: path.to_string(),
+        table_path: table_path.iter().map(ToString::to_string).collect(),
         dependency: name.into(),
-        old,
+        old: old.into(),
         new: new.into(),
     });
     plan.lock_updates.push(LockUpdate {
@@ -169,7 +199,7 @@ fn add_edit(plan: &mut SyncPlan, path: &Utf8Path, name: &str, package: &str, old
 
 /// Applies manifest edits from a synchronization plan.
 ///
-/// Each edit is re-read and applied to the current manifest. The operation
+/// Each affected manifest is read and checked before writing. The operation
 /// stops before writing when the plan contains blocked entries or when an edit
 /// no longer matches a supported dependency declaration.
 ///
@@ -192,13 +222,9 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
         });
     }
     for edit in &plan.manifest_edits {
-        let requirement =
-            semver::VersionReq::parse(&edit.new).map_err(|error| PolicyError::Sync {
-                message: format!(
-                    "invalid requirement {} for {}: {error}",
-                    edit.new, edit.dependency
-                ),
-            })?;
+        let requirement = semver::VersionReq::parse(&edit.new).map_err(|error| PolicyError::Sync {
+            message: format!("invalid requirement {} for {}: {error}", edit.new, edit.dependency),
+        })?;
         if !allows_direct_requirement(&requirement) {
             return Err(PolicyError::Sync {
                 message: format!(
@@ -208,45 +234,40 @@ pub fn apply_sync(plan: &SyncPlan) -> Result<(), PolicyError> {
             });
         }
     }
+    let mut manifests = BTreeMap::new();
     for edit in &plan.manifest_edits {
-        let path = Utf8Path::new(&edit.path);
-        let source = std::fs::read_to_string(path.as_std_path()).map_err(|error| PolicyError::Sync {
-            message: format!("failed to read {}: {error}", edit.path),
-        })?;
-        let mut document = source.parse::<DocumentMut>().map_err(|error| PolicyError::Sync {
-            message: format!("failed to parse {}: {error}", edit.path),
-        })?;
-        let mut updated = false;
-        'tables: for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-            if let Some(table) = document.get_mut(table_name).and_then(Item::as_table_like_mut)
-                && apply_edit_to_table(table, edit)
-            {
-                updated = true;
-                break 'tables;
+        let document = match manifests.entry(&edit.path) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let source = std::fs::read_to_string(&edit.path).map_err(|error| PolicyError::Sync {
+                    message: format!("failed to read {}: {error}", edit.path),
+                })?;
+                let document = source.parse::<DocumentMut>().map_err(|error| PolicyError::Sync {
+                    message: format!("failed to parse {}: {error}", edit.path),
+                })?;
+                entry.insert(document)
             }
-        }
-        if !updated && let Some(targets) = document.get_mut("target").and_then(Item::as_table_like_mut) {
-            'targets: for (_, target) in targets.iter_mut() {
-                let Some(target) = target.as_table_like_mut() else {
-                    continue;
-                };
-                for table_name in ["dependencies", "dev-dependencies", "build-dependencies"] {
-                    if let Some(table) = target.get_mut(table_name).and_then(Item::as_table_like_mut)
-                        && apply_edit_to_table(table, edit)
-                    {
-                        updated = true;
-                        break 'targets;
-                    }
-                }
-            }
-        }
-        if !updated {
+        };
+        let table = edit
+            .table_path
+            .iter()
+            .try_fold(document.as_table_mut() as &mut dyn TableLike, |table, key| {
+                table.get_mut(key).and_then(Item::as_table_like_mut)
+            });
+        if !table.is_some_and(|table| apply_edit_to_table(table, edit)) {
             return Err(PolicyError::Sync {
-                message: format!("dependency {} disappeared", edit.dependency),
+                message: format!(
+                    "dependency {} disappeared or changed in {} [{}]",
+                    edit.dependency,
+                    edit.path,
+                    edit.table_path.join(".")
+                ),
             });
         }
-        std::fs::write(path.as_std_path(), document.to_string()).map_err(|error| PolicyError::Sync {
-            message: format!("failed to write {}: {error}", edit.path),
+    }
+    for (path, document) in manifests {
+        std::fs::write(path, document.to_string()).map_err(|error| PolicyError::Sync {
+            message: format!("failed to write {path}: {error}"),
         })?;
     }
     Ok(())
@@ -272,6 +293,9 @@ fn apply_edit_to_table(table: &mut dyn TableLike, edit: &FileEdit) -> bool {
     {
         *item = value(edit.new.clone());
         return true;
+    }
+    if item.as_table_like().is_some_and(is_other_source) {
+        return false;
     }
     if let Some(inline) = item.as_inline_table_mut() {
         if inline.get("version").and_then(Value::as_str) != Some(edit.old.as_str()) {
@@ -320,6 +344,7 @@ mod tests {
         let parse_failure = SyncPlan {
             manifest_edits: vec![FileEdit {
                 path: manifest.to_string(),
+                table_path: vec!["dependencies".into()],
                 dependency: "serde".into(),
                 old: "1.0".into(),
                 new: "2.0".into(),
@@ -332,6 +357,7 @@ mod tests {
         let read_failure = SyncPlan {
             manifest_edits: vec![FileEdit {
                 path: project.join("missing.toml").to_string(),
+                table_path: vec!["dependencies".into()],
                 dependency: "serde".into(),
                 old: "1.0".into(),
                 new: "2.0".into(),
@@ -347,11 +373,7 @@ mod tests {
         let temporary = tempfile::tempdir().expect("temporary project");
         let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
         let manifest = project.join("Cargo.toml");
-        std::fs::write(
-            &manifest,
-            "[dependencies.serde]\nversion = \"^1.0\"\noptional = true\n",
-        )
-        .expect("manifest");
+        std::fs::write(&manifest, "[dependencies.serde]\nversion = \"^1.0\"\noptional = true\n").expect("manifest");
         let baseline = Baseline::parse("serde ^2.0\n").expect("baseline");
 
         let plan = plan_sync(&project, &baseline).expect("sync plan");

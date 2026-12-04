@@ -98,7 +98,7 @@ rs-infra-dependency --project . --recursive sync --dry-run
 rs-infra-dependency --project . --recursive sync
 ```
 
-若外部直接依赖未登记到基线，`check` 返回 `DP203`。所有已登记的依赖都必须匹配基线要求，包括内部依赖和使用别名的依赖（不匹配时返回 `DP202`）。只有与基线一致的预发布声明或显式范围可以使用 patch 位（否则返回 `DP205`）。`sync` 可以同步标准 `[dependencies]`、`[dev-dependencies]` 与 `[build-dependencies]`，并保留 inline table 中的 feature；它不会改动 path/workspace 依赖。
+若外部直接依赖未登记到基线，`check` 返回 `DP203`。所有已登记的依赖都必须匹配基线要求，包括内部依赖和使用别名的依赖（不匹配时返回 `DP202`）。只有与基线一致的预发布声明或显式范围可以使用 patch 位（否则返回 `DP205`）。`sync` 会同步普通、开发、构建及目标平台依赖表和 `[workspace.dependencies]` 中每一处符合条件的 crates.io 版本声明，保留 features 和成员的 `workspace = true` 条目。路径、Git、其他 registry 及来源覆盖声明保持原样。
 
 当 TOML 基线包含 `[resolved]` 规则时，`check` 会使用
 `cargo metadata --locked` 检查完整解析图。检查器不会修改已提交的

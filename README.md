@@ -136,9 +136,10 @@ rs-infra-dependency --project . --recursive sync
 Every dependency registered in the baseline must match its requirement, including
 first-party and renamed dependencies (`DP202`). Patch precision is permitted
 only for matching prereleases or explicit ranges in the baseline (`DP205`).
-`sync` updates standard
-`[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` entries while
-preserving inline-table features; it does not change path/workspace dependencies.
+`sync` updates crates.io version requirements in the standard and target-specific
+dependency tables and in `[workspace.dependencies]`. It updates each matching
+declaration, preserves features and inherited `workspace = true` entries, and
+leaves path, Git, alternate-registry, and source override declarations intact.
 
 When a TOML baseline has `[resolved]` rules, `check` validates the complete
 locked graph with `cargo metadata --locked`. A checked-in `Cargo.lock` is never

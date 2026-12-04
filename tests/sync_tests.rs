@@ -125,6 +125,7 @@ fn test_rejects_edits_for_disappeared_dependencies_and_invalid_manifests() {
     std::fs::write(&manifest, "[dependencies]\nserde = \"1.0\"\n").expect("manifest");
     let edit = |dependency: &str| FileEdit {
         path: manifest.to_string(),
+        table_path: vec!["dependencies".into()],
         dependency: dependency.into(),
         old: "1.0".into(),
         new: "2.0".into(),
@@ -148,6 +149,7 @@ fn test_rejects_edits_for_disappeared_dependencies_and_invalid_manifests() {
     );
     let missing_edit = FileEdit {
         path: project.join("missing.toml").to_string(),
+        table_path: vec!["dependencies".into()],
         dependency: "serde".into(),
         old: "1.0".into(),
         new: "2.0".into(),
@@ -186,4 +188,59 @@ fn test_skips_unchanged_local_and_workspace_dependencies_and_blocks_missing_vers
     assert_eq!(plan.manifest_edits[0].dependency, "external");
     assert_eq!(plan.blocked.len(), 1);
     assert_eq!(plan.blocked[0].code, "DP301");
+}
+
+#[test]
+fn test_syncs_every_registry_declaration_and_preserves_other_sources() {
+    let directory = tempfile::tempdir().expect("temporary workspace");
+    let project = Utf8PathBuf::from_path_buf(directory.path().to_path_buf()).expect("UTF-8 path");
+    let manifest = project.join("Cargo.toml");
+    let original = r#"
+[workspace.dependencies]
+serde = "1.0"
+renamed = { package = "serde", version = "1.0", features = ["derive"] }
+[dependencies]
+serde = { git = "https://example.org/serde", version = "1.0" }
+renamed = { package = "other", version = "1.0" }
+local = { package = "serde", path = "../serde", version = "1.0" }
+custom = { package = "serde", registry = "internal", version = "1.0" }
+inherited = { package = "serde", workspace = true }
+[build-dependencies.serde]
+version = "1.0"
+[target.'cfg(unix)'.dependencies]
+serde = "1.0"
+[patch.crates-io]
+serde = { path = "../serde", version = "1.0" }
+"#;
+    std::fs::write(&manifest, original).expect("manifest");
+    let baseline = Baseline::parse("serde 2.0\nother 3.0\n").expect("baseline");
+
+    let plan = plan_sync(&project, &baseline).expect("plan");
+    assert_eq!(plan.manifest_edits.len(), 5);
+    assert_eq!(std::fs::read_to_string(&manifest).unwrap(), original);
+    apply_sync(&plan).expect("apply");
+
+    let updated = std::fs::read_to_string(&manifest).unwrap();
+    assert_eq!(
+        updated,
+        original
+            .replace(
+                "[workspace.dependencies]\nserde = \"1.0\"",
+                "[workspace.dependencies]\nserde = \"2.0\""
+            )
+            .replace("version = \"1.0\", features", "version = \"2.0\", features")
+            .replace(
+                "package = \"other\", version = \"1.0\"",
+                "package = \"other\", version = \"3.0\""
+            )
+            .replace(
+                "[build-dependencies.serde]\nversion = \"1.0\"",
+                "[build-dependencies.serde]\nversion = \"2.0\""
+            )
+            .replace(
+                "[target.'cfg(unix)'.dependencies]\nserde = \"1.0\"",
+                "[target.'cfg(unix)'.dependencies]\nserde = \"2.0\""
+            )
+    );
+    assert!(plan_sync(&project, &baseline).unwrap().manifest_edits.is_empty());
 }
