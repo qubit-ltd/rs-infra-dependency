@@ -21,6 +21,111 @@ fn baseline() -> Baseline {
 }
 
 #[test]
+fn test_applies_sync_edits_and_reports_read_and_parse_failures() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(directory.path().to_owned()).expect("UTF-8 project path");
+    let manifest = project.join("Cargo.toml");
+    std::fs::write(&manifest, "[dependencies]\nserde = \"1.0\"\n").expect("manifest");
+    let plan = plan_sync(&project, &Baseline::parse("serde 2.0\n").expect("baseline")).expect("plan");
+    apply_sync(&plan).expect("apply manifest edit");
+    assert!(
+        std::fs::read_to_string(&manifest)
+            .expect("updated manifest")
+            .contains("serde = \"2.0\"")
+    );
+
+    std::fs::write(&manifest, "not = [valid toml").expect("invalid manifest");
+    let edit = FileEdit {
+        path: manifest.to_string(),
+        table_path: vec!["dependencies".into()],
+        dependency: "serde".into(),
+        old: "1.0".into(),
+        new: "2.0".into(),
+    };
+    let invalid = SyncPlan {
+        manifest_edits: vec![edit.clone()],
+        lock_updates: Vec::new(),
+        blocked: Vec::new(),
+    };
+    assert!(apply_sync(&invalid).is_err());
+    let missing = SyncPlan {
+        manifest_edits: vec![FileEdit {
+            path: project.join("missing.toml").to_string(),
+            ..edit
+        }],
+        lock_updates: Vec::new(),
+        blocked: Vec::new(),
+    };
+    assert!(apply_sync(&missing).is_err());
+}
+
+#[test]
+fn test_synchronizes_regular_dependency_tables() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(directory.path().to_owned()).expect("UTF-8 project path");
+    let manifest = project.join("Cargo.toml");
+    std::fs::write(&manifest, "[dependencies.serde]\nversion = \"^1.0\"\noptional = true\n").expect("manifest");
+    let plan = plan_sync(&project, &Baseline::parse("serde ^2.0\n").expect("baseline")).expect("plan");
+    assert_eq!(plan.manifest_edits.len(), 1);
+    assert_eq!(plan.manifest_edits[0].old, "^1.0");
+    assert_eq!(plan.manifest_edits[0].new, "^2.0");
+    apply_sync(&plan).expect("apply sync");
+    let updated = std::fs::read_to_string(manifest).expect("updated manifest");
+    assert!(updated.contains("version = \"^2.0\""));
+    assert!(updated.contains("optional = true"));
+}
+
+#[test]
+fn test_synchronizes_registered_prereleases_under_an_alias() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(directory.path().to_owned()).expect("UTF-8 project path");
+    let manifest = project.join("Cargo.toml");
+    std::fs::write(
+        &manifest,
+        "[dependencies]\nredis = { package = \"qubit-redis\", version = \"=2.0.0-rc.1\" }\n",
+    )
+    .expect("manifest");
+    let plan = plan_sync(
+        &project,
+        &Baseline::parse("qubit-redis =2.0.0-rc.2\n").expect("baseline"),
+    )
+    .expect("plan");
+    apply_sync(&plan).expect("apply sync");
+    let updated = std::fs::read_to_string(manifest).expect("updated manifest");
+    assert!(updated.contains("version = \"=2.0.0-rc.2\""));
+    assert_eq!(plan.lock_updates[0].package, "qubit-redis");
+}
+
+#[test]
+fn test_rejects_patch_baseline_edits_before_writing_any_manifest() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(directory.path().to_owned()).expect("UTF-8 project path");
+    let manifest = project.join("Cargo.toml");
+    let source = "[dependencies]\nserde = \"1.0\"\ntime = \"^0.3\"\n";
+    std::fs::write(&manifest, source).expect("manifest");
+    let baseline = Baseline::parse("serde 2.0\ntime ^0.3.41\n").expect("baseline");
+    let plan = plan_sync(&project, &baseline).expect("plan");
+    let error = apply_sync(&plan).expect_err("patch-level edit is forbidden");
+    assert!(error.to_string().contains("cannot write time ^0.3.41"));
+    assert_eq!(std::fs::read_to_string(manifest).expect("original manifest"), source);
+}
+
+#[cfg(unix)]
+#[test]
+fn test_reports_a_manifest_write_failure() {
+    let directory = tempfile::tempdir().expect("temporary project");
+    let project = Utf8PathBuf::from_path_buf(directory.path().to_owned()).expect("UTF-8 project path");
+    let manifest = project.join("Cargo.toml");
+    std::fs::write(&manifest, "[dependencies]\nserde = \"1.0\"\n").expect("manifest");
+    let plan = plan_sync(&project, &Baseline::parse("serde 2.0\n").expect("baseline")).expect("plan");
+    let mut permissions = std::fs::metadata(&manifest).expect("manifest metadata").permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&manifest, permissions).expect("make manifest read-only");
+    let error = apply_sync(&plan).expect_err("read-only manifest cannot be updated");
+    assert!(error.to_string().contains("failed to write"));
+}
+
+#[test]
 fn test_plans_num_bigint_version_replacement_without_writing() {
     let plan = plan_sync(Utf8Path::new("tests/fixtures/sync-version-only"), &baseline()).expect("sync plan");
     assert_eq!(plan.manifest_edits.len(), 1);

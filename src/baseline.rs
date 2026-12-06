@@ -99,6 +99,15 @@ impl Baseline {
     /// # Parameters
     ///
     /// * `text` - TOML document containing the baseline rules.
+    ///
+    /// # Returns
+    ///
+    /// Returns a baseline containing the parsed direct and resolved rules.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PolicyError::InvalidBaseline`] when the TOML is malformed,
+    /// its format is unsupported, or a direct or resolved rule is invalid.
     pub fn parse_toml(text: &str) -> Result<Self, PolicyError> {
         /// The format-versioned TOML representation of a dependency baseline.
         #[derive(serde::Deserialize)]
@@ -152,11 +161,13 @@ impl Baseline {
 
     /// Iterates package names and their requirements in lexicographic order.
     ///
-    /// The iterator borrows this baseline and yields each package at most once.
-    ///
     /// # Returns
     ///
     /// Returns an iterator over package names and their parsed requirements.
+    ///
+    /// The iterator borrows this baseline and yields entries in lexicographic
+    /// order.
+    #[inline]
     pub fn iter(&self) -> impl Iterator<Item = (&str, &DependencyRequirement)> {
         self.requirements
             .iter()
@@ -164,6 +175,12 @@ impl Baseline {
     }
 
     /// Iterates minimum-version rules for resolved packages.
+    ///
+    /// # Returns
+    ///
+    /// Returns an iterator over resolved package names and their requirements
+    /// in lexicographic order. The iterator borrows this baseline.
+    #[inline]
     pub fn resolved_iter(&self) -> impl Iterator<Item = (&str, &DependencyRequirement)> {
         self.resolved_requirements
             .iter()
@@ -171,7 +188,12 @@ impl Baseline {
     }
 
     /// Returns whether this baseline contains resolved-package rules.
+    ///
+    /// # Returns
+    ///
+    /// Returns `true` when at least one resolved-package rule is present.
     #[must_use]
+    #[inline]
     pub fn has_resolved_rules(&self) -> bool {
         !self.resolved_requirements.is_empty()
     }
@@ -179,7 +201,15 @@ impl Baseline {
 
 /// Returns whether any comparator specifies a patch component.
 ///
+/// # Parameters
+///
 /// * `requirement` - Parsed Cargo version requirement to inspect.
+///
+/// # Returns
+///
+/// Returns `true` if any comparator includes a patch component.
+#[must_use]
+#[inline]
 pub(crate) fn has_patch_comparator(requirement: &VersionReq) -> bool {
     requirement
         .comparators
@@ -189,9 +219,17 @@ pub(crate) fn has_patch_comparator(requirement: &VersionReq) -> bool {
 
 /// Returns whether a requirement can be used as a direct baseline rule.
 ///
+/// # Parameters
+///
 /// * `requirement` - Parsed Cargo requirement to validate.
 ///
 /// A prerelease or explicit version range can require a patch component.
+///
+/// # Returns
+///
+/// Returns `true` when the requirement is valid for a direct baseline rule.
+#[must_use]
+#[inline]
 pub(crate) fn allows_direct_requirement(requirement: &VersionReq) -> bool {
     !has_patch_comparator(requirement)
         || requirement.comparators.iter().any(|comparator| {
@@ -269,6 +307,7 @@ fn parse_rules(
 /// # Returns
 ///
 /// Returns an error identifying the expected fields and offending line.
+#[must_use]
 fn invalid_line(line_number: usize, line: &str) -> PolicyError {
     PolicyError::InvalidBaseline {
         message: format!("line {line_number}: expected `<package> <requirement>`, found {line:?}"),
@@ -285,49 +324,11 @@ fn invalid_line(line_number: usize, line: &str) -> PolicyError {
 ///
 /// Returns `true` when the name contains only ASCII letters, digits, `-`, or
 /// `_`.
+#[must_use]
+#[inline]
 fn is_package_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Baseline;
-    use super::allows_direct_requirement;
-
-    #[test]
-    fn test_current_shared_baseline_uses_supported_direct_requirements() {
-        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("conf/policy");
-        let current = std::fs::read_to_string(directory.join("current.toml")).expect("current policy");
-        let current: toml::Table = toml::from_str(&current).expect("baseline pointer");
-        let release = current["baseline"].as_str().expect("baseline release");
-        let source = std::fs::read_to_string(directory.join("baselines").join(format!("{release}.txt")))
-            .expect("baseline source");
-        let baseline = Baseline::parse(&source).expect("shared baseline");
-
-        for (name, requirement) in baseline.iter() {
-            assert!(
-                allows_direct_requirement(requirement.version()),
-                "{name} {}",
-                requirement.text()
-            );
-        }
-    }
-
-    #[test]
-    fn test_exposes_direct_and_resolved_requirements_through_library_iterators() {
-        let baseline =
-            Baseline::parse_toml("format = 3\n[direct]\nserde = \"^1.0\"\n[resolved]\nrustls = \">=0.23.45\"\n")
-                .expect("TOML baseline");
-
-        assert_eq!(baseline.requirement("serde").expect("serde").text(), "^1.0");
-        assert_eq!(baseline.iter().map(|(name, _)| name).collect::<Vec<_>>(), ["serde"]);
-        assert_eq!(
-            baseline.resolved_iter().map(|(name, _)| name).collect::<Vec<_>>(),
-            ["rustls"]
-        );
-        assert!(baseline.has_resolved_rules());
-    }
 }

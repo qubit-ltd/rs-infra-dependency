@@ -52,3 +52,6 @@ pub use sync::LockUpdate;
 pub use sync::SyncPlan;
 pub use sync::apply_sync;
 pub use sync::plan_sync;
+
+#[cfg(test)]
+mod tests;

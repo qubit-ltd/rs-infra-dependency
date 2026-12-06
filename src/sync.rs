@@ -115,6 +115,19 @@ const DEPENDENCY_TABLES: [&str; 5] = [
     "build_dependencies",
 ];
 
+/// Adds eligible declarations from one dependency table to the synchronization
+/// plan.
+///
+/// Declarations outside the crates.io source are ignored, and declarations
+/// without a usable version are recorded as blocked rather than edited.
+///
+/// # Parameters
+///
+/// * `plan` - Plan receiving safe edits and blocked declarations.
+/// * `manifest_path` - Manifest path used to identify planned edits.
+/// * `table_path` - TOML keys locating the dependency table.
+/// * `table` - Dependency declarations to inspect.
+/// * `baseline` - Policy requirements used to select eligible declarations.
 fn plan_table(
     plan: &mut SyncPlan,
     manifest_path: &Utf8Path,
@@ -154,6 +167,14 @@ fn plan_table(
     }
 }
 
+/// Reports whether a dependency declaration selects a source outside crates.io.
+///
+/// Path, workspace, Git, alternate registry-index, and named-registry
+/// declarations are left untouched by synchronization.
+///
+/// # Parameters
+///
+/// * `table` - Dependency declaration whose source selectors are inspected.
 fn is_other_source(table: &dyn TableLike) -> bool {
     ["path", "workspace", "git", "registry-index"]
         .iter()
@@ -312,132 +333,4 @@ fn apply_edit_to_table(table: &mut dyn TableLike, edit: &FileEdit) -> bool {
         return true;
     }
     false
-}
-
-#[cfg(test)]
-mod tests {
-    use camino::Utf8PathBuf;
-
-    use super::apply_sync;
-    use super::plan_sync;
-    use crate::Baseline;
-    use crate::FileEdit;
-    use crate::SyncPlan;
-
-    #[test]
-    fn test_applies_sync_edits_and_reports_read_and_parse_failures() {
-        let temporary = tempfile::tempdir().expect("temporary project");
-        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
-        let manifest = project.join("Cargo.toml");
-        std::fs::write(&manifest, "[dependencies]\nserde = \"1.0\"\n").expect("manifest");
-        let baseline = Baseline::parse("serde 2.0\n").expect("baseline");
-        let plan = plan_sync(&project, &baseline).expect("sync plan");
-
-        apply_sync(&plan).expect("apply manifest edit");
-        assert!(
-            std::fs::read_to_string(&manifest)
-                .expect("updated manifest")
-                .contains("serde = \"2.0\"")
-        );
-
-        std::fs::write(&manifest, "not = [valid toml").expect("invalid manifest");
-        let parse_failure = SyncPlan {
-            manifest_edits: vec![FileEdit {
-                path: manifest.to_string(),
-                table_path: vec!["dependencies".into()],
-                dependency: "serde".into(),
-                old: "1.0".into(),
-                new: "2.0".into(),
-            }],
-            lock_updates: Vec::new(),
-            blocked: Vec::new(),
-        };
-        assert!(apply_sync(&parse_failure).is_err());
-
-        let read_failure = SyncPlan {
-            manifest_edits: vec![FileEdit {
-                path: project.join("missing.toml").to_string(),
-                table_path: vec!["dependencies".into()],
-                dependency: "serde".into(),
-                old: "1.0".into(),
-                new: "2.0".into(),
-            }],
-            lock_updates: Vec::new(),
-            blocked: Vec::new(),
-        };
-        assert!(apply_sync(&read_failure).is_err());
-    }
-
-    #[test]
-    fn test_synchronizes_regular_dependency_tables() {
-        let temporary = tempfile::tempdir().expect("temporary project");
-        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
-        let manifest = project.join("Cargo.toml");
-        std::fs::write(&manifest, "[dependencies.serde]\nversion = \"^1.0\"\noptional = true\n").expect("manifest");
-        let baseline = Baseline::parse("serde ^2.0\n").expect("baseline");
-
-        let plan = plan_sync(&project, &baseline).expect("sync plan");
-        assert_eq!(plan.manifest_edits.len(), 1);
-        assert_eq!(plan.manifest_edits[0].old, "^1.0");
-        assert_eq!(plan.manifest_edits[0].new, "^2.0");
-
-        apply_sync(&plan).expect("apply sync");
-
-        let updated = std::fs::read_to_string(manifest).expect("updated manifest");
-        assert!(updated.contains("version = \"^2.0\""));
-        assert!(updated.contains("optional = true"));
-    }
-
-    #[test]
-    fn test_synchronizes_registered_prereleases_under_an_alias() {
-        let temporary = tempfile::tempdir().expect("temporary project");
-        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
-        let manifest = project.join("Cargo.toml");
-        std::fs::write(
-            &manifest,
-            "[dependencies]\nredis = { package = \"qubit-redis\", version = \"=2.0.0-rc.1\" }\n",
-        )
-        .expect("manifest");
-        let baseline = Baseline::parse("qubit-redis =2.0.0-rc.2\n").expect("baseline");
-        let plan = plan_sync(&project, &baseline).expect("sync plan");
-
-        apply_sync(&plan).expect("apply sync");
-
-        let updated = std::fs::read_to_string(manifest).expect("updated manifest");
-        assert!(updated.contains("version = \"=2.0.0-rc.2\""));
-        assert_eq!(plan.lock_updates[0].package, "qubit-redis");
-    }
-
-    #[test]
-    fn test_rejects_patch_baseline_edits_before_writing_any_manifest() {
-        let temporary = tempfile::tempdir().expect("temporary project");
-        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
-        let manifest = project.join("Cargo.toml");
-        let source = "[dependencies]\nserde = \"1.0\"\ntime = \"^0.3\"\n";
-        std::fs::write(&manifest, source).expect("manifest");
-        let baseline = Baseline::parse("serde 2.0\ntime ^0.3.41\n").expect("historical baseline");
-        let plan = plan_sync(&project, &baseline).expect("sync plan");
-
-        let error = apply_sync(&plan).expect_err("patch-level edit is forbidden");
-
-        assert!(error.to_string().contains("cannot write time ^0.3.41"));
-        assert_eq!(std::fs::read_to_string(manifest).expect("original manifest"), source);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn test_reports_a_manifest_write_failure() {
-        let temporary = tempfile::tempdir().expect("temporary project");
-        let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
-        let manifest = project.join("Cargo.toml");
-        std::fs::write(&manifest, "[dependencies]\nserde = \"1.0\"\n").expect("manifest");
-        let plan = plan_sync(&project, &Baseline::parse("serde 2.0\n").expect("baseline")).expect("sync plan");
-        let mut permissions = std::fs::metadata(&manifest).expect("manifest metadata").permissions();
-        permissions.set_readonly(true);
-        std::fs::set_permissions(&manifest, permissions).expect("make manifest read-only");
-
-        let error = apply_sync(&plan).expect_err("read-only manifest cannot be updated");
-
-        assert!(error.to_string().contains("failed to write"));
-    }
 }

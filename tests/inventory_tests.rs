@@ -6,11 +6,29 @@
 //    Licensed under the Apache License, Version 2.0.
 // =============================================================================
 
+use std::collections::BTreeMap;
+
 use camino::Utf8PathBuf;
+use qubit_infra_dependency::Inventory;
 use qubit_infra_dependency::render_inventory_json;
 use qubit_infra_dependency::render_inventory_markdown;
 use qubit_infra_dependency::scan_projects;
 use tempfile::tempdir;
+
+#[test]
+fn test_renders_inventory_json_and_markdown_from_the_library_target() {
+    let inventory = Inventory {
+        schema_version: 1,
+        projects: Vec::new(),
+        direct_requirements: BTreeMap::from([("serde".into(), vec!["^1.0".into()])]),
+        conflicts: BTreeMap::new(),
+        warnings: Vec::new(),
+    };
+
+    let json = render_inventory_json(&inventory).expect("inventory JSON");
+    assert!(json.contains("serde"));
+    assert!(render_inventory_markdown(&inventory).contains("`^1.0`"));
+}
 
 #[test]
 fn test_scans_direct_requirements_and_resolved_graph() {

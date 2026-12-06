@@ -133,6 +133,7 @@ pub struct Inventory {
 /// # Returns
 ///
 /// Returns the collected inventory and conflicts across all supplied roots.
+#[inline]
 pub fn scan_projects(projects: &[Utf8PathBuf]) -> Result<Inventory, PolicyError> {
     scan(projects, true)
 }
@@ -150,10 +151,31 @@ pub fn scan_projects(projects: &[Utf8PathBuf]) -> Result<Inventory, PolicyError>
 /// # Errors
 ///
 /// Returns a Cargo error when a project manifest cannot be read by Cargo.
+#[inline]
 pub(crate) fn scan_direct_dependencies(projects: &[Utf8PathBuf]) -> Result<Inventory, PolicyError> {
     scan(projects, false)
 }
 
+/// Collects inventory data, optionally resolving each project's dependency
+/// graph.
+///
+/// Direct declarations are collected from Cargo metadata without dependencies
+/// for every project. When `resolve` is true, a second metadata pass adds
+/// resolved packages and records resolution failures as warnings.
+///
+/// # Parameters
+///
+/// * `projects` - Cargo project roots to scan.
+/// * `resolve` - Whether to attempt dependency resolution after collecting
+///   direct declarations.
+///
+/// # Returns
+///
+/// Returns the inventory collected from all project roots.
+///
+/// # Errors
+///
+/// Returns [`PolicyError::Cargo`] if Cargo cannot parse a project's manifests.
 fn scan(projects: &[Utf8PathBuf], resolve: bool) -> Result<Inventory, PolicyError> {
     let mut scanned = Vec::with_capacity(projects.len());
     let mut warnings = Vec::new();
@@ -312,28 +334,4 @@ pub fn render_inventory_markdown(inventory: &Inventory) -> String {
         }
     }
     output
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::Inventory;
-    use super::render_inventory_json;
-    use super::render_inventory_markdown;
-
-    #[test]
-    fn test_renders_inventory_json_and_markdown_from_the_library_target() {
-        let inventory = Inventory {
-            schema_version: 1,
-            projects: Vec::new(),
-            direct_requirements: BTreeMap::from([("serde".into(), vec!["^1.0".into()])]),
-            conflicts: BTreeMap::new(),
-            warnings: Vec::new(),
-        };
-
-        let json = render_inventory_json(&inventory).expect("inventory JSON");
-        assert!(json.contains("serde"));
-        assert!(render_inventory_markdown(&inventory).contains("`^1.0`"));
-    }
 }
