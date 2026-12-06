@@ -209,3 +209,76 @@ fn test_switches_path_dependency_to_crates_io_when_local_version_is_older() {
     assert!(updated.contains("features = [\"sync\"]"), "{updated}");
     assert!(updated.contains("optional = true"), "{updated}");
 }
+
+#[cfg(unix)]
+#[test]
+fn test_keeps_explicit_internal_paths_when_registry_version_is_equal_or_newer() {
+    for (local_version, registry_version, requirement) in [
+        ("0.16.0", "0.16.0", "^0.16"),
+        ("0.16.0", "0.17.0", "^0.16"),
+        ("0.16.0-rc.2", "0.17.0", "^0.16.0-rc.2"),
+    ] {
+        let temp = tempfile::tempdir().expect("temporary directory");
+        let root = Utf8Path::from_path(temp.path()).expect("UTF-8 temp path");
+        let project = root.join("project");
+        write_crate(&project, "qubit-datatype", local_version);
+
+        let cases = [
+            (
+                "fuzz",
+                "[dependencies]\nqubit-datatype = { path = \"..\", version = \"^0.15\", features = [\"all\"] }\n",
+                "..",
+            ),
+            (
+                "benches/standalone",
+                "[dev-dependencies]\nqubit-datatype = { path = \"../..\" }\n",
+                "../..",
+            ),
+            (
+                "examples/standalone",
+                "[workspace.dependencies.datatype]\npackage = \"qubit-datatype\"\npath = \"../..\"\n",
+                "../..",
+            ),
+            (
+                "tests/fixtures/consumer",
+                "[target.'cfg(unix)'.build-dependencies]\nqubit-datatype = { path = \"../../..\" }\n",
+                "../../..",
+            ),
+        ];
+        for (directory, dependency, _) in cases {
+            let fixture = project.join(directory);
+            write_crate(&fixture, "consumer", "0.1.0");
+            let manifest = fixture.join("Cargo.toml");
+            let before = fs::read_to_string(&manifest).expect("read fixture manifest");
+            fs::write(&manifest, format!("{before}\n[workspace]\n\n{dependency}")).expect("write fixture manifest");
+        }
+
+        let bin = fake_crates_io(&temp, registry_version);
+        let mut paths = vec![bin];
+        paths.extend(std::env::split_paths(&std::env::var_os("PATH").expect("PATH")));
+        let output = Command::new(env!("CARGO_BIN_EXE_rs-infra-dependency"))
+            .arg("--project")
+            .arg(&project)
+            .args(["update-prefix", "--prefix", "qubit-"])
+            .env("PATH", std::env::join_paths(paths).expect("joined PATH"))
+            .output()
+            .expect("run prefix updater");
+
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        for (directory, _, path) in cases {
+            let updated =
+                fs::read_to_string(project.join(directory).join("Cargo.toml")).expect("read updated manifest");
+            assert!(
+                updated.contains(&format!("path = \"{path}\"")),
+                "{directory}: {updated}"
+            );
+            assert!(
+                updated.contains(&format!("version = \"{requirement}\"")),
+                "{directory}: {updated}"
+            );
+            if directory == "fuzz" {
+                assert!(updated.contains("features = [\"all\"]"), "{updated}");
+            }
+        }
+    }
+}

@@ -125,9 +125,8 @@ fn check_direct_dependencies(
     for dependency in &root.dependencies {
         let expected = baseline.requirement(&dependency.name);
         if has_patch_comparator(&dependency.req)
-            && !expected.is_some_and(|rule| {
-                rule.version() == &dependency.req && allows_direct_requirement(rule.version())
-            })
+            && !expected
+                .is_some_and(|rule| rule.version() == &dependency.req && allows_direct_requirement(rule.version()))
         {
             violations.push(Violation {
                 code: "DP205",

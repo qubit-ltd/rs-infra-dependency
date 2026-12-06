@@ -84,13 +84,10 @@ pub(crate) fn update_prefix_dependencies(
             .parse::<DocumentMut>()
             .map_err(|error| update_error(format!("failed to parse manifest {manifest}: {error}")))?;
         let mut changes = Vec::new();
-        let manifest_dir = manifest
-            .parent()
-            .ok_or_else(|| update_error(format!("manifest has no parent directory: {manifest}")))?;
         update_document(
             &mut document,
             &manifest,
-            manifest_dir,
+            &project,
             prefixes,
             &mut latest_versions,
             &mut local_crates,
@@ -130,7 +127,7 @@ pub(crate) fn update_prefix_dependencies(
 ///
 /// * `document` - Parsed manifest to inspect and update in memory.
 /// * `manifest` - Path used to identify planned edits.
-/// * `manifest_dir` - Directory used to resolve local dependency paths.
+/// * `project` - Canonical project root used to identify internal paths.
 /// * `prefixes` - Dependency prefixes selected by the caller.
 /// * `latest_versions` - Per-package registry version cache for this update.
 /// * `local_crates` - Per-package local source cache for this update.
@@ -148,7 +145,7 @@ pub(crate) fn update_prefix_dependencies(
 fn update_document(
     document: &mut DocumentMut,
     manifest: &Utf8Path,
-    manifest_dir: &Utf8Path,
+    project: &Utf8Path,
     prefixes: &[String],
     latest_versions: &mut HashMap<String, Option<Version>>,
     local_crates: &mut HashMap<(Utf8PathBuf, String, Option<Utf8PathBuf>), Option<LocalCrate>>,
@@ -159,7 +156,7 @@ fn update_document(
             update_dependency_table(
                 table,
                 manifest,
-                manifest_dir,
+                project,
                 prefixes,
                 latest_versions,
                 local_crates,
@@ -173,7 +170,7 @@ fn update_document(
         update_dependency_table(
             table,
             manifest,
-            manifest_dir,
+            project,
             prefixes,
             latest_versions,
             local_crates,
@@ -191,7 +188,7 @@ fn update_document(
                     update_dependency_table(
                         table,
                         manifest,
-                        manifest_dir,
+                        project,
                         prefixes,
                         latest_versions,
                         local_crates,
@@ -210,7 +207,7 @@ fn update_document(
 ///
 /// * `table` - Dependency table to inspect and mutate.
 /// * `manifest` - Manifest path associated with the table.
-/// * `manifest_dir` - Directory used to resolve local paths.
+/// * `project` - Canonical project root used to identify internal paths.
 /// * `prefixes` - Dependency prefixes selected by the caller.
 /// * `latest_versions` - Per-package registry version cache.
 /// * `local_crates` - Per-package local source cache.
@@ -227,12 +224,15 @@ fn update_document(
 fn update_dependency_table(
     table: &mut dyn TableLike,
     manifest: &Utf8Path,
-    manifest_dir: &Utf8Path,
+    project: &Utf8Path,
     prefixes: &[String],
     latest_versions: &mut HashMap<String, Option<Version>>,
     local_crates: &mut HashMap<(Utf8PathBuf, String, Option<Utf8PathBuf>), Option<LocalCrate>>,
     changes: &mut Vec<Change>,
 ) -> Result<(), PolicyError> {
+    let manifest_dir = manifest
+        .parent()
+        .ok_or_else(|| update_error(format!("manifest has no parent directory: {manifest}")))?;
     let names: Vec<_> = table.iter().map(|(name, _)| name.to_owned()).collect();
     for dependency_key in names {
         let Some(item) = table.get(&dependency_key) else {
@@ -243,38 +243,51 @@ fn update_dependency_table(
             continue;
         }
         let declared_path = dependency_path(item);
-        let cache_key = (manifest_dir.to_owned(), package.clone(), declared_path.clone());
-        if !local_crates.contains_key(&cache_key) {
-            local_crates.insert(
-                cache_key.clone(),
-                find_local_crate(manifest_dir, &package, declared_path.as_deref())?,
-            );
-        }
-        let local = local_crates.get(&cache_key).cloned().flatten();
-        if !latest_versions.contains_key(&package) {
-            latest_versions.insert(package.clone(), latest_stable_version(&package)?);
-        }
-        let latest = latest_versions.get(&package).cloned().flatten();
-        if local.is_none() && latest.is_none() && has_prerelease_requirement(item) {
-            continue;
-        }
-        let (source, version) = match (local, latest) {
-            (Some(local), Some(latest)) if local.version > latest => (
-                DependencySource::Path(relative_path(manifest_dir, &local.path)?),
-                local.version,
-            ),
-            (Some(local), None) => (
-                DependencySource::Path(relative_path(manifest_dir, &local.path)?),
-                local.version,
-            ),
-            (_, Some(latest)) => (DependencySource::Registry, latest),
-            (None, None) => {
-                return Err(update_error(format!(
-                    "crate {package} has no crates.io release and no matching local repository"
-                )));
+        let (source, version) = if let Some(path) = declared_path.as_deref()
+            && let Ok(resolved) = manifest_dir.join(path).canonicalize_utf8()
+            && resolved.starts_with(project)
+            && let Some((name, version)) = read_package(&resolved.join("Cargo.toml"))?
+            && name == package
+        {
+            (DependencySource::Path(path.to_owned()), version)
+        } else {
+            let cache_key = (manifest_dir.to_owned(), package.clone(), declared_path.clone());
+            if !local_crates.contains_key(&cache_key) {
+                local_crates.insert(
+                    cache_key.clone(),
+                    find_local_crate(manifest_dir, &package, declared_path.as_deref())?,
+                );
+            }
+            let local = local_crates.get(&cache_key).cloned().flatten();
+            if !latest_versions.contains_key(&package) {
+                latest_versions.insert(package.clone(), latest_stable_version(&package)?);
+            }
+            let latest = latest_versions.get(&package).cloned().flatten();
+            if local.is_none() && latest.is_none() && has_prerelease_requirement(item) {
+                continue;
+            }
+            match (local, latest) {
+                (Some(local), Some(latest)) if local.version > latest => (
+                    DependencySource::Path(relative_path(manifest_dir, &local.path)?),
+                    local.version,
+                ),
+                (Some(local), None) => (
+                    DependencySource::Path(relative_path(manifest_dir, &local.path)?),
+                    local.version,
+                ),
+                (_, Some(latest)) => (DependencySource::Registry, latest),
+                (None, None) => {
+                    return Err(update_error(format!(
+                        "crate {package} has no crates.io release and no matching local repository"
+                    )));
+                }
             }
         };
-        let requirement = format!("^{}.{}", version.major, version.minor);
+        let requirement = if version.pre.is_empty() {
+            format!("^{}.{}", version.major, version.minor)
+        } else {
+            format!("^{version}")
+        };
         let item = table.get_mut(&dependency_key).expect("dependency key came from table");
         let old = item.to_string();
         update_dependency_item(item, &requirement, &source)?;

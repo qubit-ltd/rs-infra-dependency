@@ -308,7 +308,11 @@ mod tests {
         let baseline = Baseline::parse(&source).expect("shared baseline");
 
         for (name, requirement) in baseline.iter() {
-            assert!(allows_direct_requirement(requirement.version()), "{name} {}", requirement.text());
+            assert!(
+                allows_direct_requirement(requirement.version()),
+                "{name} {}",
+                requirement.text()
+            );
         }
     }
 

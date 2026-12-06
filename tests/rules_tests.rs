@@ -125,8 +125,11 @@ fn test_rejects_patch_requirements_inherited_by_workspace_members() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
-    std::fs::write(project.join(".infra/tools/defaults.toml"), "build_toolchain = \"1.94.0\"\n")
-        .expect("tool defaults");
+    std::fs::write(
+        project.join(".infra/tools/defaults.toml"),
+        "build_toolchain = \"1.94.0\"\n",
+    )
+    .expect("tool defaults");
     std::fs::create_dir_all(project.join("member/src")).expect("member source directory");
     std::fs::write(project.join("member/src/lib.rs"), "").expect("library source");
     std::fs::write(
@@ -157,7 +160,10 @@ time.workspace = true
 
         let evaluation = evaluate(&project, &config, &baseline).expect("evaluation");
 
-        assert_eq!(evaluation.violations.iter().filter(|item| item.code == "DP205").count(), expected_violations);
+        assert_eq!(
+            evaluation.violations.iter().filter(|item| item.code == "DP205").count(),
+            expected_violations
+        );
     }
 }
 
@@ -168,8 +174,11 @@ fn test_compares_registered_prereleases_even_for_internal_renamed_dependencies()
     std::fs::create_dir_all(project.join("src")).expect("source directory");
     std::fs::write(project.join("src/lib.rs"), "").expect("library source");
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
-    std::fs::write(project.join(".infra/tools/defaults.toml"), "build_toolchain = \"1.94.0\"\n")
-        .expect("tool defaults");
+    std::fs::write(
+        project.join(".infra/tools/defaults.toml"),
+        "build_toolchain = \"1.94.0\"\n",
+    )
+    .expect("tool defaults");
     let mut config = config(&project);
     config.internal_prefixes = vec!["qubit-".into()];
     let baseline = LoadedBaseline {
@@ -199,9 +208,12 @@ ort = ">=2.0.0-rc.12, <2.1"
 
         assert_eq!(evaluation.violations.is_empty(), !expected_drift);
         if expected_drift {
-            assert!(evaluation.violations.iter().any(|violation| {
-                violation.code == "DP202" && violation.crate_name == "qubit-redis"
-            }));
+            assert!(
+                evaluation
+                    .violations
+                    .iter()
+                    .any(|violation| { violation.code == "DP202" && violation.crate_name == "qubit-redis" })
+            );
         }
     }
 }

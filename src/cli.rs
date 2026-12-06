@@ -18,13 +18,13 @@ use crate::ProjectConfig;
 use crate::Report;
 use crate::apply_sync;
 use crate::evaluate;
+use crate::inventory::scan_direct_dependencies;
 use crate::load_project_baseline;
 use crate::plan_sync;
 use crate::render_inventory_json;
 use crate::render_inventory_markdown;
 use crate::render_json;
 use crate::render_markdown;
-use crate::inventory::scan_direct_dependencies;
 use crate::scan_projects;
 use crate::temporary_lockfile::TemporaryLockfile;
 
@@ -114,7 +114,8 @@ pub enum Command {
         /// Project roots to scan. Repeat the option for multiple repositories.
         #[arg(long = "root", required = true, num_args = 1..)]
         roots: Vec<Utf8PathBuf>,
-        /// Collect only direct declarations, without resolving dependency graphs.
+        /// Collect only direct declarations, without resolving dependency
+        /// graphs.
         #[arg(long)]
         direct_only: bool,
         /// Inventory serialization format.
