@@ -32,7 +32,10 @@ fn test_legacy_cargo_subcommand_binary_remains_available() {
 }
 
 fn project_fixture() -> TempDir {
-    let temporary = tempfile::tempdir().expect("temporary project");
+    // Keep fixtures outside the checkout so ancestor defaults from the project
+    // under test cannot leak into scenarios that require missing defaults.
+    let parent = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("workspace parent");
+    let temporary = tempfile::tempdir_in(parent).expect("temporary project");
     let source = Path::new("tests/fixtures/application-no-lock");
     for relative in [
         "Cargo.toml",
