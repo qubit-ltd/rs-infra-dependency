@@ -176,6 +176,10 @@ impl Baseline {
 
     /// Iterates minimum-version rules for resolved packages.
     ///
+    /// # Parameters
+    ///
+    /// * `self` - Baseline whose resolved-package requirements are iterated.
+    ///
     /// # Returns
     ///
     /// Returns an iterator over resolved package names and their requirements
@@ -188,6 +192,10 @@ impl Baseline {
     }
 
     /// Returns whether this baseline contains resolved-package rules.
+    ///
+    /// # Parameters
+    ///
+    /// * `self` - Baseline whose resolved-package rules are checked.
     ///
     /// # Returns
     ///
