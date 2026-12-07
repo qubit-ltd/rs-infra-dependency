@@ -9,6 +9,7 @@
 //! Direct third-party dependency baseline evaluation.
 
 use camino::Utf8Path;
+use cargo_metadata::Metadata;
 
 use crate::Baseline;
 use crate::LoadedBaseline;
@@ -31,10 +32,6 @@ pub use evaluation::Evaluation;
 /// Registered requirements apply to every matching dependency. Unregistered
 /// first-party dependencies may use their own minor version requirements.
 ///
-/// # Errors
-///
-/// Returns [`PolicyError::Cargo`] when Cargo metadata cannot be loaded.
-///
 /// # Parameters
 ///
 /// * `project` - Cargo project root whose direct dependencies are evaluated.
@@ -45,12 +42,46 @@ pub use evaluation::Evaluation;
 /// # Returns
 ///
 /// Returns the violations and resolved packages observed for the project.
+///
+/// # Errors
+///
+/// Returns [`PolicyError::Cargo`] when Cargo metadata cannot be loaded.
 pub fn evaluate(
     project: &Utf8Path,
     config: &ProjectConfig,
     baseline: &LoadedBaseline,
 ) -> Result<Evaluation, PolicyError> {
     let (metadata, _) = load_metadata(project)?;
+    evaluate_workspace(project, metadata, config, baseline)
+}
+
+/// Evaluates a workspace using direct Cargo metadata that has already been
+/// loaded.
+///
+/// # Parameters
+///
+/// * `project` - Cargo project root used to load locked metadata when resolved
+///   dependency rules are configured.
+/// * `metadata` - Metadata containing the workspace's direct dependencies.
+/// * `config` - Configuration controlling first-party dependency
+///   classification.
+/// * `baseline` - Loaded policy baseline used to check direct and resolved
+///   dependency requirements.
+///
+/// # Returns
+///
+/// Returns policy violations and the packages in the resolved dependency
+/// graph.
+///
+/// # Errors
+///
+/// Returns [`PolicyError::Cargo`] if locked Cargo metadata cannot be loaded.
+pub(crate) fn evaluate_workspace(
+    project: &Utf8Path,
+    metadata: Metadata,
+    config: &ProjectConfig,
+    baseline: &LoadedBaseline,
+) -> Result<Evaluation, PolicyError> {
     let mut violations = Vec::new();
     for package in &metadata.packages {
         check_direct_dependencies(package, config, &baseline.baseline, &mut violations);
@@ -145,7 +176,10 @@ fn check_direct_dependencies(
             violations.push(Violation {
                 code: "DP203",
                 crate_name: dependency.name.clone(),
-                message: "external direct dependency is absent from the baseline".into(),
+                message: format!(
+                    "external direct dependency is absent from the baseline ({})",
+                    root.manifest_path
+                ),
                 exception_id: None,
             });
             continue;
@@ -155,9 +189,10 @@ fn check_direct_dependencies(
                 code: "DP202",
                 crate_name: dependency.name.clone(),
                 message: format!(
-                    "declared requirement {} differs from baseline {}",
+                    "declared requirement {} differs from baseline {} ({})",
                     dependency.req,
-                    expected.text()
+                    expected.text(),
+                    root.manifest_path
                 ),
                 exception_id: None,
             });

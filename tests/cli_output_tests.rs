@@ -326,6 +326,78 @@ fn test_recursive_check_and_sync_include_nested_crates() {
 }
 
 #[test]
+fn test_recursive_commands_cover_workspace_fixtures_once() {
+    let temporary = project_fixture();
+    let project = temporary.path();
+    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    std::fs::write(
+        project.join(".infra/dependency/policy/baselines/v2026.09.2.toml"),
+        "format = 3\n[direct]\nnum-bigint = \"^0.4\"\n",
+    )
+    .expect("direct-only baseline");
+    std::fs::write(
+        project.join("Cargo.toml"),
+        "[workspace]\nresolver = \"2\"\nmembers = [\"member\", \"tests/fixtures/included\"]\n",
+    )
+    .expect("workspace manifest");
+    for (directory, package, dependencies) in [
+        ("member", "visible-member", ""),
+        (
+            "tests/fixtures/included",
+            "included-fixture",
+            "[dependencies]\nnum-bigint = \"0.5\"\n",
+        ),
+        (
+            "tests/fixtures/ignored",
+            "ignored-fixture",
+            "[dependencies]\nnum-bigint = \"0.5\"\n",
+        ),
+    ] {
+        let directory = project.join(directory);
+        std::fs::create_dir_all(directory.join("src")).expect("crate directory");
+        std::fs::write(directory.join("src/lib.rs"), "").expect("crate source");
+        std::fs::write(
+            directory.join("Cargo.toml"),
+            format!("[package]\nname = \"{package}\"\nversion = \"0.1.0\"\n{dependencies}"),
+        )
+        .expect("crate manifest");
+    }
+    let run = |command| {
+        binary()
+            .args([
+                "--project",
+                project.to_str().expect("project path"),
+                "--recursive",
+                command,
+            ])
+            .output()
+            .expect("run recursive command")
+    };
+    let check = run("check");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(!check.status.success());
+    assert_eq!(stderr.matches("[DP202]").count(), 1, "{stderr}");
+    let included = project.join("tests/fixtures/included/Cargo.toml");
+    assert!(stderr.contains(included.to_str().expect("manifest path")), "{stderr}");
+
+    let sync = run("sync");
+    assert!(sync.status.success(), "{}", String::from_utf8_lossy(&sync.stderr));
+    assert!(
+        std::fs::read_to_string(included)
+            .unwrap()
+            .contains("num-bigint = \"^0.4\"")
+    );
+    let ignored = project.join("tests/fixtures/ignored/Cargo.toml");
+    assert!(
+        std::fs::read_to_string(ignored)
+            .unwrap()
+            .contains("num-bigint = \"0.5\"")
+    );
+    let check = run("check");
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+}
+
+#[test]
 fn test_inventory_writes_json_to_a_file_and_reports_write_errors() {
     let temporary = project_fixture();
     let project = temporary.path();

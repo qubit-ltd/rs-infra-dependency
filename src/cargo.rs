@@ -87,17 +87,38 @@ pub(crate) fn build_toolchain(project: &Utf8Path) -> Result<String, PolicyError>
 /// Cargo error if Cargo cannot parse the manifest.
 pub(crate) fn load_metadata(project: &Utf8Path) -> Result<(Metadata, Option<Package>), PolicyError> {
     let toolchain = build_toolchain(project)?;
+    let metadata = load_workspace_metadata(project, Some(&toolchain))?;
+    let root = metadata.root_package().cloned();
+    Ok((metadata, root))
+}
+
+/// Reads workspace membership without resolving dependencies.
+///
+/// # Parameters
+///
+/// * `project` - Cargo project root whose manifest should be inspected.
+/// * `toolchain` - Optional toolchain name passed to the Cargo subprocess.
+///
+/// # Returns
+///
+/// Returns Cargo metadata for the workspace without resolving dependencies.
+///
+/// # Errors
+///
+/// Returns a Cargo error if Cargo cannot parse the manifest or inspect the
+/// workspace.
+pub(crate) fn load_workspace_metadata(project: &Utf8Path, toolchain: Option<&str>) -> Result<Metadata, PolicyError> {
     let manifest = project.join("Cargo.toml");
     let mut command = MetadataCommand::new();
     command.manifest_path(manifest.as_std_path());
     command.no_deps();
-    command.env("RUSTUP_TOOLCHAIN", toolchain);
-    let metadata = command.exec().map_err(|error| PolicyError::Cargo {
+    if let Some(toolchain) = toolchain {
+        command.env("RUSTUP_TOOLCHAIN", toolchain);
+    }
+    command.exec().map_err(|error| PolicyError::Cargo {
         code: "DP201",
         message: error.to_string(),
-    })?;
-    let root = metadata.root_package().cloned();
-    Ok((metadata, root))
+    })
 }
 
 /// Returns the Cargo workspace root without resolving dependencies.
@@ -207,6 +228,7 @@ pub(crate) fn load_locked_metadata(project: &Utf8Path) -> Result<Metadata, Polic
 /// # Returns
 ///
 /// Returns one report record for each package in the metadata.
+#[must_use]
 pub(crate) fn resolved_packages(metadata: &Metadata) -> Vec<ResolvedPackage> {
     metadata
         .packages

@@ -8,7 +8,11 @@
 
 //! Command-line argument types and command execution.
 
+use std::collections::BTreeSet;
+
+use camino::Utf8Path;
 use camino::Utf8PathBuf;
+use cargo_metadata::Metadata;
 use clap::Parser;
 use clap::Subcommand;
 use clap::ValueEnum;
@@ -17,6 +21,8 @@ use crate::PolicyError;
 use crate::ProjectConfig;
 use crate::Report;
 use crate::apply_sync;
+use crate::cargo::build_toolchain;
+use crate::cargo::load_workspace_metadata;
 use crate::evaluate;
 use crate::inventory::scan_direct_dependencies;
 use crate::load_project_baseline;
@@ -25,6 +31,7 @@ use crate::render_inventory_json;
 use crate::render_inventory_markdown;
 use crate::render_json;
 use crate::render_markdown;
+use crate::rules::evaluate_workspace;
 use crate::scan_projects;
 use crate::temporary_lockfile::TemporaryLockfile;
 
@@ -169,6 +176,8 @@ pub enum ReportFormat {
 
 impl Cli {
     /// Returns the stable command name used in completion diagnostics.
+    #[must_use]
+    #[inline]
     fn command_name(&self) -> &'static str {
         match &self.command {
             Command::Inventory { .. } => "inventory",
@@ -238,10 +247,10 @@ impl Cli {
         let baseline = load_project_baseline(&self.project)?;
         let needs_lock =
             baseline.baseline.has_resolved_rules() && matches!(self.command, Command::Check | Command::Report { .. });
-        let projects = if self.recursive && matches!(self.command, Command::Check | Command::Sync { .. }) {
-            discover_projects(&self.project)?
+        let workspaces = if self.recursive && matches!(self.command, Command::Check | Command::Sync { .. }) {
+            discover_workspaces(&self.project, matches!(self.command, Command::Sync { .. }))?
         } else {
-            vec![self.project.clone()]
+            Vec::new()
         };
         match &self.command {
             Command::Inventory { .. } => unreachable!("inventory handled before baseline loading"),
@@ -250,9 +259,20 @@ impl Cli {
             }
             Command::Check => {
                 let mut violations = 0;
-                for project in &projects {
-                    let temporary_lockfile = TemporaryLockfile::prepare(project, needs_lock, self.temporary_lockfile)?;
-                    let evaluation = evaluate(project, &config, &baseline)?;
+                let targets = if self.recursive {
+                    workspaces
+                        .into_iter()
+                        .map(|(project, metadata)| (project, Some(metadata)))
+                        .collect()
+                } else {
+                    vec![(self.project.clone(), None)]
+                };
+                for (project, metadata) in targets {
+                    let temporary_lockfile = TemporaryLockfile::prepare(&project, needs_lock, self.temporary_lockfile)?;
+                    let evaluation = match metadata {
+                        Some(metadata) => evaluate_workspace(&project, metadata, &config, &baseline)?,
+                        None => evaluate(&project, &config, &baseline)?,
+                    };
                     for violation in &evaluation.violations {
                         eprintln!(
                             "{}: [{}] {}: {}",
@@ -291,7 +311,21 @@ impl Cli {
                     lock_updates: Vec::new(),
                     blocked: Vec::new(),
                 };
-                for project in &projects {
+                let mut manifests = BTreeSet::new();
+                if self.recursive {
+                    for (_, metadata) in &workspaces {
+                        manifests.insert(metadata.workspace_root.as_path());
+                        manifests.extend(
+                            metadata
+                                .workspace_packages()
+                                .iter()
+                                .filter_map(|package| package.manifest_path.parent()),
+                        );
+                    }
+                } else {
+                    manifests.insert(self.project.as_path());
+                }
+                for project in manifests {
                     let next = plan_sync(project, &baseline.baseline)?;
                     plan.manifest_edits.extend(next.manifest_edits);
                     plan.lock_updates.extend(next.lock_updates);
@@ -304,6 +338,62 @@ impl Cli {
             }
         }
     }
+}
+
+/// Groups recursively discovered projects by Cargo workspace and keeps one
+/// metadata snapshot per workspace, including members under ignored
+/// directories.
+///
+/// # Parameters
+///
+/// * `root` - Project root whose nested workspaces should be discovered.
+/// * `allow_missing_defaults` - Whether a missing toolchain configuration is
+///   tolerated while preparing synchronization workspaces.
+///
+/// # Errors
+///
+/// Returns a [`PolicyError`] when project discovery, toolchain loading, or
+/// Cargo workspace metadata loading fails.
+///
+/// # Returns
+///
+/// Returns each discovered workspace once, paired with its metadata snapshot.
+fn discover_workspaces(
+    root: &Utf8Path,
+    allow_missing_defaults: bool,
+) -> Result<Vec<(Utf8PathBuf, Metadata)>, PolicyError> {
+    let mut covered = BTreeSet::new();
+    let mut workspaces = Vec::new();
+    for project in discover_projects(root)? {
+        let canonical = project.canonicalize_utf8().map_err(|source| PolicyError::ReadConfig {
+            path: project.to_string(),
+            source,
+        })?;
+        if covered.contains(&canonical) {
+            continue;
+        }
+        let toolchain = match build_toolchain(&project) {
+            Ok(toolchain) => Some(toolchain),
+            // Sync has historically worked without a configured toolchain.
+            Err(PolicyError::ReadConfig { source, .. })
+                if allow_missing_defaults && source.kind() == std::io::ErrorKind::NotFound =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        let metadata = load_workspace_metadata(&project, toolchain.as_deref())?;
+        if covered.insert(metadata.workspace_root.clone()) {
+            covered.extend(
+                metadata
+                    .workspace_packages()
+                    .iter()
+                    .filter_map(|package| package.manifest_path.parent().map(Utf8Path::to_owned)),
+            );
+            workspaces.push((project, metadata));
+        }
+    }
+    Ok(workspaces)
 }
 
 /// Discovers nested Cargo projects while honoring explicit archive exclusions.
