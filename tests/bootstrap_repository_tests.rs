@@ -20,9 +20,7 @@ fn test_remote_ci_bootstrap_uses_https_for_public_tools_repository() {
         bootstrap.lines().any(|line| line == manager_repo),
         "bootstrap.sh must use the public HTTPS tools repository"
     );
-    assert!(snapshot.contains(&format!(
-        "\"source_repository\": \"{TOOLS_REPOSITORY_HTTPS}\""
-    )));
+    assert!(snapshot.contains(&format!("\"source_repository\": \"{TOOLS_REPOSITORY_HTTPS}\"")));
     assert!(!updater.contains("git@github.com:"));
     assert!(!snapshot.contains("git@github.com:"));
 }
