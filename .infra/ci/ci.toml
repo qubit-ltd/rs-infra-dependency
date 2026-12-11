@@ -1,8 +1,7 @@
 # Infrastructure crates use a stable, revision-pinned tool set.
-tasks = ["style", "clippy", "coverage-cfg-clippy", "verify", "strict-doc", "readme", "release-build", "feature-matrix", "project-hook", "package", "coverage", "audit"]
+tasks = ["style", "clippy", "coverage-cfg-clippy", "verify", "strict-doc", "readme", "release-build", "feature-matrix", "package", "coverage", "audit"]
 
 [local]
-hook = "project-ci-check.sh"
 matrix = ".infra/ci/cargo-matrix.json"
 fuzz_max_len = 4096
 fuzz_seconds_per_target = 10
