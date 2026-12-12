@@ -18,14 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
-        with:
-          toolchain: 1.100.1
+      - name: Install nightly rustfmt
+        run: ./.infra/bin/rust-toolchain.sh install --field nightly_toolchain --component rustfmt
+      - name: Install nightly clippy
+        run: ./.infra/bin/rust-toolchain.sh install --field clippy_toolchain --component clippy
+      - name: Install build toolchain
+        run: ./.infra/bin/rust-toolchain.sh install --field build_toolchain
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --version 0.8.6 --locked
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
-      - name: Install pinned nightly components
-        run: rustup toolchain install nightly-2026-06-05 --profile minimal --component rustfmt --component clippy
       - run: ./.infra/bin/align-ci.sh
       - run: ./.infra/bin/ci-check.sh
