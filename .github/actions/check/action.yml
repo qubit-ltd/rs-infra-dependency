@@ -11,18 +11,20 @@ inputs:
   toolchain:
     description: Rust toolchain used to build the policy checker
     required: false
-    default: stable
+    default: "1.100.1"
 runs:
   using: composite
   steps:
     - name: Set up Rust
-      uses: dtolnay/rust-toolchain@stable
+      id: rust-toolchain
+      uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
       with:
         toolchain: ${{ inputs.toolchain }}
     - name: Install dependency policy checker
       shell: bash
       env:
         CARGO_NET_GIT_FETCH_WITH_CLI: true
+        RUSTUP_TOOLCHAIN: ${{ steps.rust-toolchain.outputs.name }}
       # The composite action lives below the Cargo package root.
       run: cargo install --path "${{ github.action_path }}/../../.." --bin rs-infra-dependency --locked --force
     - name: Check dependency policy
@@ -30,6 +32,7 @@ runs:
       env:
         POLICY_GIT_TOKEN: ${{ inputs.token }}
         CARGO_NET_GIT_FETCH_WITH_CLI: true
+        RUSTUP_TOOLCHAIN: ${{ steps.rust-toolchain.outputs.name }}
       run: |
         if [[ -n "$POLICY_GIT_TOKEN" ]]; then
           git config --global url."https://x-access-token:${POLICY_GIT_TOKEN}@github.com/".insteadOf "https://github.com/"

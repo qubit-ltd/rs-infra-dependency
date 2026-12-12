@@ -23,10 +23,10 @@ jobs:
       - name: Install nightly clippy
         run: ./.infra/bin/rust-toolchain.sh install --field clippy_toolchain --component clippy
       - name: Install build toolchain
-        run: ./.infra/bin/rust-toolchain.sh install --field build_toolchain
+        run: ./.infra/bin/rust-toolchain.sh install --field build_toolchain --component llvm-tools-preview
       - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov --version 0.8.6 --locked
+        run: cargo install cargo-llvm-cov --version 0.9.4 --locked
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        run: cargo install cargo-audit --version 0.23.0 --locked
       - run: ./.infra/bin/align-ci.sh
       - run: ./.infra/bin/ci-check.sh
