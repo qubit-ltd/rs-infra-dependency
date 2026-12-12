@@ -639,11 +639,13 @@ mod tests {
         let result = super::load_baseline(&reference(), Utf8Path::new("unused-cache"));
         match previous {
             Some(value) => {
-                // SAFETY: the same test lock is held while restoring the variable.
+                // SAFETY: the same test lock is held while restoring the
+                // variable.
                 unsafe { std::env::set_var("RS_INFRA_DEPENDENCY_POLICY_ROOT", value) };
             }
             None => {
-                // SAFETY: the same test lock is held while restoring the variable.
+                // SAFETY: the same test lock is held while restoring the
+                // variable.
                 unsafe { std::env::remove_var("RS_INFRA_DEPENDENCY_POLICY_ROOT") };
             }
         }
@@ -685,17 +687,19 @@ mod tests {
             .expect("read revision");
         let revision = String::from_utf8(revision.stdout).expect("UTF-8 revision");
         let previous = std::env::var_os("RS_INFRA_DEPENDENCY_POLICY_ROOT");
-        // SAFETY: this test serializes access to the process variable and restores its
-        // prior value.
+        // SAFETY: this test serializes access to the process variable and
+        // restores its prior value.
         unsafe { std::env::set_var("RS_INFRA_DEPENDENCY_POLICY_ROOT", root.as_str()) };
         let result = super::load_baseline(&reference(), Utf8Path::new("unused-cache"));
         match previous {
             Some(value) => {
-                // SAFETY: the same test lock is held while restoring the variable.
+                // SAFETY: the same test lock is held while restoring the
+                // variable.
                 unsafe { std::env::set_var("RS_INFRA_DEPENDENCY_POLICY_ROOT", value) };
             }
             None => {
-                // SAFETY: the same test lock is held while restoring the variable.
+                // SAFETY: the same test lock is held while restoring the
+                // variable.
                 unsafe { std::env::remove_var("RS_INFRA_DEPENDENCY_POLICY_ROOT") };
             }
         }
