@@ -18,6 +18,19 @@ use tempfile::tempdir;
 mod support;
 
 #[test]
+fn test_fixtures_do_not_override_the_project_toolchain() {
+    for fixture in ["application-no-lock", "num-bigint-04", "num-bigint-05"] {
+        let root = Utf8PathBuf::from("tests/fixtures").join(fixture);
+        assert!(root.join("Cargo.toml").is_file(), "missing fixture: {root}");
+        let defaults = root.join(".infra/tools/defaults.toml");
+        assert!(
+            !defaults.try_exists().expect("check fixture defaults"),
+            "{root} should inherit the project toolchain"
+        );
+    }
+}
+
+#[test]
 fn test_renders_inventory_json_and_markdown_from_the_library_target() {
     let inventory = Inventory {
         schema_version: 1,
@@ -35,6 +48,7 @@ fn test_renders_inventory_json_and_markdown_from_the_library_target() {
 #[test]
 fn test_scans_direct_requirements_and_resolved_graph() {
     let inventory = scan_projects(&[Utf8PathBuf::from("tests/fixtures/num-bigint-05")]).expect("inventory");
+    assert!(inventory.warnings.is_empty(), "{:?}", inventory.warnings);
     assert_eq!(inventory.projects.len(), 1);
     assert!(inventory.direct_requirements.contains_key("num-bigint"));
     assert!(inventory.projects[0].resolved.iter().any(|p| p.name == "num-bigint"));

@@ -7,7 +7,7 @@ trap 'rm -rf -- "$test_dir"' EXIT
 output="${test_dir}/baseline.txt"
 fixture="${test_dir}/fixture"
 mkdir -p "$fixture/.infra/tools" "${test_dir}/bin"
-cp "${repo_dir}/tests/fixtures/num-bigint-04/.infra/tools/defaults.toml" "$fixture/.infra/tools/defaults.toml"
+cp "${repo_dir}/.infra/tools/defaults.toml" "$fixture/.infra/tools/defaults.toml"
 cat >"${fixture}/Cargo.toml" <<'EOF'
 [package]
 name = "baseline-version-test"
@@ -106,7 +106,7 @@ rg -F 'ort = ">=2.0.0-rc.12,<2.1"' "$toml_output"
 
 conflict_fixture="${test_dir}/conflict-fixture"
 mkdir -p "${conflict_fixture}/.infra/tools"
-cp "${repo_dir}/tests/fixtures/num-bigint-04/.infra/tools/defaults.toml" "${conflict_fixture}/.infra/tools/defaults.toml"
+cp "${repo_dir}/.infra/tools/defaults.toml" "${conflict_fixture}/.infra/tools/defaults.toml"
 cat >"${conflict_fixture}/Cargo.toml" <<'EOF'
 [package]
 name = "baseline-conflict-test"
