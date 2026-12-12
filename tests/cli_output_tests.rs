@@ -11,6 +11,8 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
+mod support;
+
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_rs-infra-dependency"))
 }
@@ -18,7 +20,7 @@ fn binary() -> Command {
 #[test]
 fn test_legacy_cargo_subcommand_binary_remains_available() {
     let temporary = project_fixture();
-    write_defaults(temporary.path(), ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(temporary.path(), ".infra/tools/defaults.toml");
     let output = Command::new(env!("CARGO_BIN_EXE_cargo-dependency-policy"))
         .args([
             "dependency-policy",
@@ -95,10 +97,15 @@ fn write_defaults(project: &Path, relative: &str, toolchain: &str) {
     std::fs::write(path, format!("build_toolchain = \"{toolchain}\"\n")).expect("write defaults");
 }
 
+fn write_ci_defaults(project: &Path, relative: &str) {
+    let toolchain = support::configured_build_toolchain();
+    write_defaults(project, relative, &toolchain);
+}
+
 #[test]
 fn test_cli_success_reports_completion() {
     let temporary = project_fixture();
-    write_defaults(temporary.path(), ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(temporary.path(), ".infra/tools/defaults.toml");
     let output = binary()
         .args(["inventory", "--root", temporary.path().to_str().expect("UTF-8 project")])
         .output()
@@ -112,7 +119,7 @@ fn test_cli_success_reports_completion() {
 #[test]
 fn test_cli_failure_reports_failure() {
     let temporary = project_fixture();
-    write_defaults(temporary.path(), ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(temporary.path(), ".infra/tools/defaults.toml");
     let output = binary()
         .args(["--project", temporary.path().to_str().expect("UTF-8 project"), "check"])
         .output()
@@ -127,7 +134,7 @@ fn test_cli_failure_reports_failure() {
 fn test_cli_generates_and_removes_a_temporary_lockfile() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     std::fs::write(
         project.join("Cargo.toml"),
         "[package]\nname = \"temporary-lockfile-cli-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
@@ -159,7 +166,7 @@ fn test_cli_uses_new_defaults_for_every_temporary_lockfile_cargo_command() {
         "[package]\nname = \"temporary-lockfile-toolchain-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
     )
     .expect("dependency-free manifest");
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     write_defaults(project, ".infra/ci/defaults.toml", "unused-old-toolchain");
     let (mut command, trace) = command_with_fake_cargo(&temporary);
     let output = command
@@ -180,7 +187,11 @@ fn test_cli_uses_new_defaults_for_every_temporary_lockfile_cargo_command() {
         2,
         "{entries}"
     );
-    assert!(entries.lines().all(|entry| entry.starts_with("1.94.0|")), "{entries}");
+    let toolchain = support::configured_build_toolchain();
+    assert!(
+        entries.lines().all(|entry| entry.starts_with(&format!("{toolchain}|"))),
+        "{entries}"
+    );
     assert!(!project.join("Cargo.lock").exists());
 }
 
@@ -189,7 +200,7 @@ fn test_cli_uses_new_defaults_for_every_temporary_lockfile_cargo_command() {
 fn test_inventory_warns_when_new_defaults_are_absent() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/ci/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/ci/defaults.toml");
     let (mut command, trace) = command_with_fake_cargo(&temporary);
     let output = command
         .args(["inventory", "--root", project.to_str().expect("UTF-8 project")])
@@ -225,7 +236,7 @@ fn test_sync_does_not_require_tool_defaults() {
 fn test_cli_reports_json_and_applies_sync_plan() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     let manifest_path = project.join("Cargo.toml");
     std::fs::write(
         &manifest_path,
@@ -283,7 +294,7 @@ fn test_cli_reports_json_and_applies_sync_plan() {
 fn test_recursive_check_and_sync_include_nested_crates() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     std::fs::write(
         project.join(".infra/dependency/policy/baselines/v2026.09.2.toml"),
         "format = 3\n[direct]\nnum-bigint = \"^0.4\"\n[resolved]\n",
@@ -329,7 +340,7 @@ fn test_recursive_check_and_sync_include_nested_crates() {
 fn test_recursive_commands_cover_workspace_fixtures_once() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     std::fs::write(
         project.join(".infra/dependency/policy/baselines/v2026.09.2.toml"),
         "format = 3\n[direct]\nnum-bigint = \"^0.4\"\n",
@@ -401,7 +412,7 @@ fn test_recursive_commands_cover_workspace_fixtures_once() {
 fn test_inventory_writes_json_to_a_file_and_reports_write_errors() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     let output_path = project.join("inventory.json");
     let output = binary()
         .args([
@@ -443,7 +454,7 @@ fn test_inventory_writes_json_to_a_file_and_reports_write_errors() {
 fn test_check_returns_a_policy_violation_for_a_requirement_drift() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/tools/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/tools/defaults.toml");
     std::fs::write(
         project.join(".infra/dependency/policy/baselines/v2026.09.2.toml"),
         "format = 3\n[direct]\nnum-bigint = \"^0.4\"\n",
@@ -471,7 +482,7 @@ fn test_check_returns_a_policy_violation_for_a_requirement_drift() {
 fn test_check_reports_corrupt_new_defaults_without_legacy_fallback() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/ci/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/ci/defaults.toml");
     let new_path = project.join(".infra/tools/defaults.toml");
     std::fs::create_dir_all(new_path.parent().expect("defaults parent")).expect("create defaults directory");
     std::fs::write(&new_path, "build_toolchain = [\n").expect("write invalid defaults");
@@ -511,7 +522,7 @@ fn test_inventory_warns_when_defaults_are_missing() {
 fn test_inventory_warns_and_falls_back_from_a_broken_new_defaults_link() {
     let temporary = project_fixture();
     let project = temporary.path();
-    write_defaults(project, ".infra/ci/defaults.toml", "1.94.0");
+    write_ci_defaults(project, ".infra/ci/defaults.toml");
     let new_path = project.join(".infra/tools/defaults.toml");
     std::fs::create_dir_all(new_path.parent().expect("defaults parent")).expect("create defaults directory");
     std::os::unix::fs::symlink("missing.toml", &new_path).expect("create broken defaults link");

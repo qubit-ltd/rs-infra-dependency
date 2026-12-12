@@ -160,10 +160,11 @@ mod tests {
     fn project() -> (tempfile::TempDir, Utf8PathBuf) {
         let temporary = tempfile::tempdir().expect("temporary project");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
+        let toolchain = crate::tests::configured_build_toolchain();
         std::fs::create_dir_all(root.join(".infra/tools")).expect("tool defaults directory");
         std::fs::write(
             root.join(".infra/tools/defaults.toml"),
-            "build_toolchain = \"1.94.0\"\n",
+            format!("build_toolchain = \"{toolchain}\"\n"),
         )
         .expect("tool defaults");
         std::fs::write(
@@ -179,12 +180,13 @@ mod tests {
     #[test]
     fn test_reports_lockfile_generator_process_start_failure() {
         let (_temporary, root) = project();
+        let toolchain = crate::tests::configured_build_toolchain();
         let missing_cargo = root.join("missing-cargo");
         let error = generate_lockfile(
             &root,
             &root.join("Cargo.lock"),
             root.join("Cargo.toml").as_str(),
-            "1.94.0",
+            &toolchain,
             missing_cargo.as_std_path().as_os_str(),
         )
         .expect_err("missing Cargo executable should fail");
@@ -224,10 +226,11 @@ mod tests {
     fn test_resolves_relative_project_paths_and_reports_generation_failure() {
         let temporary = tempfile::tempdir_in(".").expect("temporary project");
         let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
+        let toolchain = crate::tests::configured_build_toolchain();
         std::fs::create_dir_all(root.join(".infra/tools")).expect("tool defaults directory");
         std::fs::write(
             root.join(".infra/tools/defaults.toml"),
-            "build_toolchain = \"1.94.0\"\n",
+            format!("build_toolchain = \"{toolchain}\"\n"),
         )
         .expect("tool defaults");
         std::fs::write(
@@ -273,10 +276,11 @@ mod tests {
 
         let temporary = tempfile::tempdir().expect("temporary working directory");
         let root = temporary.path();
+        let toolchain = crate::tests::configured_build_toolchain();
         std::fs::create_dir_all(root.join("fixture/.infra/tools")).expect("fixture config directory");
         std::fs::write(
             root.join("fixture/.infra/tools/defaults.toml"),
-            "build_toolchain = \"1.94.0\"\n",
+            format!("build_toolchain = \"{toolchain}\"\n"),
         )
         .expect("tool defaults");
         std::fs::write(

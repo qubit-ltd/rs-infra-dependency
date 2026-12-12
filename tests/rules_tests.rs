@@ -14,6 +14,8 @@ use qubit_infra_dependency::ProjectConfig;
 use qubit_infra_dependency::evaluate;
 use qubit_infra_dependency::load_baseline;
 
+mod support;
+
 fn config(_project: &Utf8Path) -> ProjectConfig {
     ProjectConfig {
         format: 2,
@@ -51,6 +53,7 @@ fn test_accepts_an_application_without_a_lockfile() {
 fn test_reports_an_external_direct_dependency_missing_from_the_baseline() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
+    let toolchain = support::configured_build_toolchain();
     std::fs::create_dir_all(project.join("src").as_std_path()).expect("source directory");
     std::fs::write(
         project.join("Cargo.toml").as_std_path(),
@@ -61,7 +64,7 @@ fn test_reports_an_external_direct_dependency_missing_from_the_baseline() {
     std::fs::create_dir_all(project.join(".infra/tools").as_std_path()).expect("defaults directory");
     std::fs::write(
         project.join(".infra/tools/defaults.toml").as_std_path(),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
     let config = config(&project);
@@ -76,6 +79,7 @@ fn test_reports_an_external_direct_dependency_missing_from_the_baseline() {
 fn test_skips_path_dependencies_classified_as_internal_by_prefix() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
+    let toolchain = support::configured_build_toolchain();
     std::fs::create_dir_all(project.join("src")).expect("source directory");
     std::fs::write(project.join("src/lib.rs"), "").expect("source");
     std::fs::write(
@@ -93,7 +97,7 @@ fn test_skips_path_dependencies_classified_as_internal_by_prefix() {
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
     std::fs::write(
         project.join(".infra/tools/defaults.toml"),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
     let mut config = config(&project);
@@ -124,10 +128,11 @@ fn test_reports_a_resolved_package_below_its_minimum() {
 fn test_rejects_patch_requirements_inherited_by_workspace_members() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
+    let toolchain = support::configured_build_toolchain();
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
     std::fs::write(
         project.join(".infra/tools/defaults.toml"),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
     std::fs::create_dir_all(project.join("member/src")).expect("member source directory");
@@ -171,12 +176,13 @@ time.workspace = true
 fn test_compares_registered_prereleases_even_for_internal_renamed_dependencies() {
     let temporary = tempfile::tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 path");
+    let toolchain = support::configured_build_toolchain();
     std::fs::create_dir_all(project.join("src")).expect("source directory");
     std::fs::write(project.join("src/lib.rs"), "").expect("library source");
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
     std::fs::write(
         project.join(".infra/tools/defaults.toml"),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
     let mut config = config(&project);

@@ -15,6 +15,8 @@ use qubit_infra_dependency::render_inventory_markdown;
 use qubit_infra_dependency::scan_projects;
 use tempfile::tempdir;
 
+mod support;
+
 #[test]
 fn test_renders_inventory_json_and_markdown_from_the_library_target() {
     let inventory = Inventory {
@@ -67,10 +69,11 @@ fn test_renders_an_empty_inventory_and_rejects_invalid_roots() {
 fn test_reports_cargo_metadata_errors_for_invalid_project_manifests() {
     let temporary = tempdir().expect("temporary project");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project");
+    let toolchain = support::configured_build_toolchain();
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
     std::fs::write(
         project.join(".infra/tools/defaults.toml"),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
     std::fs::write(project.join("Cargo.toml"), "not = [valid toml").expect("invalid manifest");
@@ -84,6 +87,7 @@ fn test_reports_cargo_metadata_errors_for_invalid_project_manifests() {
 fn test_inventories_path_dependencies_by_kind_and_optional_status() {
     let temporary = tempdir().expect("temporary workspace");
     let project = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project");
+    let toolchain = support::configured_build_toolchain();
     std::fs::create_dir_all(project.join("src")).expect("project source directory");
     std::fs::write(project.join("src/lib.rs"), "").expect("project source");
     std::fs::write(
@@ -103,7 +107,7 @@ fn test_inventories_path_dependencies_by_kind_and_optional_status() {
     std::fs::create_dir_all(project.join(".infra/tools")).expect("tool defaults directory");
     std::fs::write(
         project.join(".infra/tools/defaults.toml"),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
 

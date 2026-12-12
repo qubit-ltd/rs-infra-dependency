@@ -8,3 +8,16 @@
 
 mod baseline_tests;
 mod cargo_tests;
+
+pub(crate) fn configured_build_toolchain() -> String {
+    let defaults: toml::Value = toml::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.infra/tools/defaults.toml"
+    )))
+    .expect("project tool defaults");
+    defaults
+        .get("build_toolchain")
+        .and_then(toml::Value::as_str)
+        .expect("configured build toolchain")
+        .to_owned()
+}

@@ -19,10 +19,11 @@ use crate::cargo::workspace_root;
 fn project() -> (tempfile::TempDir, Utf8PathBuf) {
     let temporary = tempfile::tempdir().expect("temporary project");
     let root = Utf8PathBuf::from_path_buf(temporary.path().to_owned()).expect("UTF-8 project path");
+    let toolchain = crate::tests::configured_build_toolchain();
     std::fs::create_dir_all(root.join(".infra/tools")).expect("tool defaults directory");
     std::fs::write(
         root.join(".infra/tools/defaults.toml"),
-        "build_toolchain = \"1.94.0\"\n",
+        format!("build_toolchain = \"{toolchain}\"\n"),
     )
     .expect("tool defaults");
     std::fs::write(
@@ -43,7 +44,10 @@ fn project() -> (tempfile::TempDir, Utf8PathBuf) {
 #[test]
 fn test_reads_toolchain_and_reports_bad_defaults() {
     let (_temporary, root) = project();
-    assert_eq!(build_toolchain(&root).unwrap(), "1.94.0");
+    assert_eq!(
+        build_toolchain(&root).unwrap(),
+        crate::tests::configured_build_toolchain()
+    );
     std::fs::write(root.join(".infra/tools/defaults.toml"), "build_toolchain = \" \"\n").unwrap();
     assert!(build_toolchain(&root).is_err());
     std::fs::write(root.join(".infra/tools/defaults.toml"), "not = [toml").unwrap();
@@ -54,21 +58,22 @@ fn test_reads_toolchain_and_reports_bad_defaults() {
 #[test]
 fn test_loads_project_metadata_and_workspace_root() {
     let (_temporary, root) = project();
+    let toolchain = crate::tests::configured_build_toolchain();
     let (metadata, package) = load_metadata(&root).expect("metadata");
     assert_eq!(package.unwrap().name, "coverage-fixture");
     assert_eq!(metadata.root_package().unwrap().name, "coverage-fixture");
-    assert_eq!(workspace_root(&root, "1.94.0").unwrap(), root);
+    assert_eq!(workspace_root(&root, &toolchain).unwrap(), root);
     let locked = load_locked_metadata(&root).expect("locked metadata");
     assert_eq!(resolved_packages(&locked).len(), 1);
     assert!(load_metadata(Utf8Path::new("missing-project")).is_err());
-    assert!(workspace_root(Utf8Path::new("missing-project"), "1.94.0").is_err());
+    assert!(workspace_root(Utf8Path::new("missing-project"), &toolchain).is_err());
     assert!(load_locked_metadata(Utf8Path::new("missing-project")).is_err());
     std::fs::write(root.join("Cargo.lock"), "not valid lockfile").expect("invalid lockfile");
     assert!(load_locked_metadata(&root).is_err());
     std::fs::write(root.join("Cargo.lock"), "version = 4\n").expect("restore lockfile");
     std::fs::write(root.join("Cargo.toml"), "not = [valid toml").expect("invalid manifest");
     assert!(load_metadata(&root).is_err());
-    assert!(workspace_root(&root, "1.94.0").is_err());
+    assert!(workspace_root(&root, &toolchain).is_err());
 }
 
 #[test]
